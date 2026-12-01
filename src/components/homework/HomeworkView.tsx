@@ -2,9 +2,41 @@
 
 import { useState } from "react";
 import Icon from "@/components/Icon";
-import { Alert, Badge, Button, CountUp, Empty, Meter, Skeleton, cx } from "@/components/kit";
+import {
+  Alert,
+  Badge,
+  Button,
+  Checkbox,
+  Collapse,
+  Columns,
+  CountUp,
+  Empty,
+  FilterChips,
+  ListSkeleton,
+  Meter,
+  Page,
+  Panel,
+  RichText,
+  Skeleton,
+  Stat,
+  StatStrip,
+  Strike,
+  cx,
+  textToHtml,
+} from "@/components/kit";
 import { getSubjectColor, type HomeworkDocument, type HomeworkEntry } from "@/lib/services/types";
-import { isValidDate, localISO, longDate, parseDate, relativeDay, shortDate, startOfDay } from "@/lib/dates";
+import {
+  addDays,
+  dayShort,
+  isSameDay,
+  isValidDate,
+  localISO,
+  longDate,
+  parseDate,
+  relativeDay,
+  shortDate,
+  startOfDay,
+} from "@/lib/dates";
 
 export type HomeworkFilter = "pending" | "done" | "all";
 
@@ -14,15 +46,13 @@ export interface HomeworkViewProps {
   error?: string | null;
   now: Date;
   filter: HomeworkFilter;
-  /** Two panes (list + detail) instead of rows that open in place. */
-  wide: boolean;
   /** Ids whose new state is still being saved. */
   saving: Set<string>;
   saveError?: string | null;
   onToggle: (item: HomeworkEntry) => void;
 }
 
-interface Group {
+interface DayGroup {
   key: string;
   title: string;
   subtitle?: string;
@@ -30,8 +60,8 @@ interface Group {
   items: HomeworkEntry[];
 }
 
-/** Due-day buckets, with anything overdue and still to do pulled to the top. */
-function groupByDay(items: HomeworkEntry[], now: Date): Group[] {
+/** One panel per due day, with anything overdue and still to do first. */
+function groupByDay(items: HomeworkEntry[], now: Date): DayGroup[] {
   const today = startOfDay(now);
   const overdue: HomeworkEntry[] = [];
   const byDay = new Map<string, HomeworkEntry[]>();
@@ -46,10 +76,8 @@ function groupByDay(items: HomeworkEntry[], now: Date): Group[] {
     byDay.set(key, [...(byDay.get(key) ?? []), item]);
   }
 
-  const groups: Group[] = [];
-  if (overdue.length) {
-    groups.push({ key: "overdue", title: "En retard", tone: "danger", items: overdue });
-  }
+  const groups: DayGroup[] = [];
+  if (overdue.length) groups.push({ key: "overdue", title: "En retard", tone: "danger", items: overdue });
   for (const key of [...byDay.keys()].sort()) {
     if (key === "none") continue;
     const date = parseDate(key);
@@ -67,392 +95,320 @@ function groupByDay(items: HomeworkEntry[], now: Date): Group[] {
   return groups;
 }
 
-export function HomeworkView({
-  items,
-  loading,
-  error,
-  now,
-  filter,
-  wide,
-  saving,
-  saveError,
-  onToggle,
-}: HomeworkViewProps) {
-  const [subject, setSubject] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+export function HomeworkView({ items, loading, error, now, filter, saving, saveError, onToggle }: HomeworkViewProps) {
+  const [subject, setSubject] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
 
-  const subjects = [...new Set(items.map((h) => h.subject))].sort((a, b) => a.localeCompare(b, "fr"));
+  const today = startOfDay(now);
+  const tomorrow = addDays(today, 1);
   const inSubject = subject ? items.filter((h) => h.subject === subject) : items;
   const visible = inSubject.filter((h) => (filter === "all" ? true : filter === "done" ? h.done : !h.done));
   const groups = groupByDay(visible, now);
 
-  const doneCount = inSubject.filter((h) => h.done).length;
-  const selected = items.find((h) => h.id === selectedId) ?? null;
+  const pending = items.filter((h) => !h.done);
+  const overdue = pending.filter((h) => {
+    const d = parseDate(h.dueDate);
+    return isValidDate(d) && d < today;
+  });
+  const forTomorrow = pending.filter((h) => isSameDay(parseDate(h.dueDate), tomorrow));
+  const tests = items
+    .filter((h) => h.isTest && parseDate(h.dueDate) >= today)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const done = items.filter((h) => h.done).length;
+  const ratio = items.length ? done / items.length : 0;
 
-  const select = (id: string) => setSelectedId(selectedId === id ? null : id);
+  const subjects = [...new Set(items.map((h) => h.subject))].sort((a, b) => a.localeCompare(b, "fr"));
+  const load = subjects
+    .map((s) => ({ subject: s, count: pending.filter((h) => h.subject === s).length }))
+    .filter((s) => s.count > 0)
+    .sort((a, b) => b.count - a.count);
+  const maxLoad = load[0]?.count ?? 1;
+
+  const tomorrowSubjects = [...new Set(forTomorrow.map((h) => h.subject))];
 
   return (
-    <main className="mx-auto grid max-w-[1240px] items-start gap-4 p-4 sm:p-5 xl:grid-cols-[minmax(0,1fr)_400px]">
-      <div className="sc-stagger flex min-w-0 flex-col gap-3">
-        <Progress done={doneCount} total={inSubject.length} loading={loading} subject={subject} />
+    <Page>
+      <StatStrip>
+        {[
+          <Stat
+            key="todo"
+            label="À faire"
+            value={loading ? <Skeleton className="h-5 w-10" /> : <CountUp value={pending.length} />}
+            color={!loading && pending.length === 0 ? "var(--success)" : undefined}
+            hint={overdue.length ? <span className="text-danger">dont {overdue.length} en retard</span> : `sur ${items.length} au total`}
+          />,
+          <Stat
+            key="tomorrow"
+            label="Pour demain"
+            value={loading ? <Skeleton className="h-5 w-10" /> : <CountUp value={forTomorrow.length} />}
+            color={forTomorrow.length ? "var(--warning)" : undefined}
+            hint={tomorrowSubjects.length ? tomorrowSubjects.join(", ") : "Rien pour demain"}
+          />,
+          <Stat
+            key="tests"
+            label="Contrôles à venir"
+            value={loading ? <Skeleton className="h-5 w-10" /> : <CountUp value={tests.length} />}
+            color={tests.length ? "var(--danger)" : undefined}
+            hint={tests[0] ? `${tests[0].subject} · ${relativeDay(parseDate(tests[0].dueDate), now).toLowerCase()}` : "Aucun annoncé"}
+          />,
+          <Stat
+            key="progress"
+            label="Avancement"
+            value={loading ? <Skeleton className="h-5 w-12" /> : <CountUp value={Math.round(ratio * 100)} />}
+            unit="%"
+            color={ratio === 1 && items.length ? "var(--success)" : undefined}
+            hint={
+              <span className="flex items-center gap-2">
+                <Meter key={`${done}/${items.length}`} value={ratio} color={ratio === 1 ? "var(--success)" : "var(--accent)"} label="Devoirs faits" className="w-16" />
+                {done} sur {items.length}
+              </span>
+            }
+          />,
+        ]}
+      </StatStrip>
 
-        {subjects.length > 1 && (
-          <SubjectFilter
-            subjects={subjects}
-            items={items}
-            value={subject}
-            onChange={(s) => {
-              setSubject(s);
-              setSelectedId(null);
-            }}
-          />
-        )}
+      {subjects.length > 1 && (
+        <FilterChips
+          label="Filtrer par matière"
+          value={subject}
+          allValue=""
+          onChange={(s) => {
+            setSubject(s);
+            setOpenId(null);
+          }}
+          options={[
+            { value: "", label: "Toutes", count: pending.length },
+            ...subjects.map((s) => ({
+              value: s,
+              label: s,
+              color: getSubjectColor(s),
+              count: pending.filter((h) => h.subject === s).length,
+            })),
+          ]}
+        />
+      )}
 
-        {saveError && <Alert key={saveError}>{saveError}</Alert>}
+      {saveError && <Alert key={saveError}>{saveError}</Alert>}
 
-        {/* overflow-clip, not hidden: hidden would make this box the sticky
-            container, pinning each day heading 48px into the list over its rows. */}
-        <section className="overflow-clip rounded-[8px] border border-border bg-surface shadow-(--shadow-sm)">
-          {loading ? (
-            <ListSkeleton />
+      <Columns
+        main={
+          loading ? (
+            <div className="grid items-start gap-4 md:grid-cols-2">
+              {[0, 1].map((i) => (
+                <Panel key={i} title={<Skeleton className="h-3 w-24" />} flush>
+                  <ListSkeleton rows={3} />
+                </Panel>
+              ))}
+            </div>
           ) : error ? (
-            <Empty icon="Tasks" title="Devoirs indisponibles">{error}</Empty>
+            <Panel flush>
+              <Empty icon="Tasks" title="Devoirs indisponibles">{error}</Empty>
+            </Panel>
           ) : groups.length === 0 ? (
-            <Empty icon="Check" title={filter === "done" ? "Aucun devoir terminé" : "Tout est fait"}>
-              {filter === "done"
-                ? "Cochez un devoir pour le retrouver ici."
-                : subject
-                  ? `Rien à rendre en ${subject} pour le moment.`
-                  : "Rien à rendre pour le moment."}
-            </Empty>
+            <Panel flush>
+              <Empty icon="Check" title={filter === "done" ? "Aucun devoir terminé" : "Tout est fait"}>
+                {filter === "done"
+                  ? "Cochez un devoir pour le retrouver ici."
+                  : subject
+                    ? `Rien à rendre en ${subject} pour le moment.`
+                    : "Rien à rendre pour le moment."}
+              </Empty>
+            </Panel>
           ) : (
-            groups.map((group) => (
-              <div key={group.key}>
-                <GroupHeader group={group} />
+            <div className="sc-stagger grid items-start gap-4 md:grid-cols-2">
+              {groups.map((group) => (
+                <DayPanel
+                  key={group.key}
+                  group={group}
+                  now={now}
+                  openId={openId}
+                  saving={saving}
+                  onOpen={(id) => setOpenId(openId === id ? null : id)}
+                  onToggle={onToggle}
+                />
+              ))}
+            </div>
+          )
+        }
+        side={
+          <>
+            <Panel title="Contrôles à venir" meta={tests.length ? `${tests.length}` : undefined} flush>
+              {loading ? (
+                <ListSkeleton rows={2} leading={false} />
+              ) : tests.length === 0 ? (
+                <p className="px-3.5 py-4 text-[12.5px] text-muted">Aucun contrôle annoncé dans le cahier de textes.</p>
+              ) : (
                 <ul className="divide-y divide-separator">
-                  {group.items.map((hw, i) => (
-                    <li key={hw.id} className="sc-rise" style={{ animationDelay: `${Math.min(i, 6) * 30}ms` }}>
-                      <HomeworkRow
-                        hw={hw}
-                        selected={selectedId === hw.id}
-                        saving={saving.has(hw.id)}
-                        onToggle={() => onToggle(hw)}
-                        onSelect={() => select(hw.id)}
-                      />
-                      {/* Phones and tablets: the detail opens under its row. */}
-                      {!wide && (
-                        <Collapse open={selectedId === hw.id}>
-                          <div className="border-t border-separator bg-background/60 px-3.5 pb-4 pt-3">
-                            <HomeworkDetail
-                              hw={hw}
-                              now={now}
-                              saving={saving.has(hw.id)}
-                              onToggle={() => onToggle(hw)}
-                              compact
-                            />
-                          </div>
-                        </Collapse>
-                      )}
+                  {tests.map((t, i) => {
+                    const due = parseDate(t.dueDate);
+                    const rel = relativeDay(due, now);
+                    const soon = rel === "Aujourd'hui" || rel === "Demain";
+                    return (
+                      <li key={t.id} className="sc-rise" style={{ animationDelay: `${Math.min(i, 6) * 30}ms` }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenId(t.id);
+                            // Bring the opened homework into view in its day panel.
+                            requestAnimationFrame(() =>
+                              document.getElementById(`hw-${t.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })
+                            );
+                          }}
+                          className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors duration-100 hover:bg-surface-2"
+                        >
+                          <span className="flex w-9 shrink-0 flex-col items-center rounded-[6px] border border-border py-1 leading-none">
+                            <span className="text-[10px] uppercase text-subtle">{dayShort(due).replace(".", "")}</span>
+                            <span className="mt-0.5 text-[14px] font-semibold tabular-nums">{due.getDate()}</span>
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[13px] font-medium">{t.title || "Contrôle"}</span>
+                            <span className="flex items-center gap-1.5 text-[12px] text-muted">
+                              <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: getSubjectColor(t.subject) }} />
+                              <span className="truncate">{t.subject}</span>
+                            </span>
+                          </span>
+                          <Badge tone={soon ? "danger" : "neutral"}>{rel}</Badge>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </Panel>
+
+            <Panel title="Charge par matière" meta={load.length ? `${pending.length} à faire` : undefined}>
+              {loading ? (
+                <Skeleton className="h-24" />
+              ) : load.length === 0 ? (
+                <p className="text-[12.5px] text-muted">Rien en attente : bravo.</p>
+              ) : (
+                <ul className="flex flex-col gap-3">
+                  {load.map((l) => (
+                    <li key={l.subject}>
+                      <button
+                        type="button"
+                        aria-pressed={subject === l.subject}
+                        onClick={() => setSubject(subject === l.subject ? "" : l.subject)}
+                        className="group w-full text-left"
+                      >
+                        <span className="mb-1 flex items-baseline justify-between gap-2 text-[12.5px]">
+                          <span className={cx("truncate", subject === l.subject ? "font-semibold" : "font-medium group-hover:text-foreground")}>
+                            {l.subject}
+                          </span>
+                          <span className="shrink-0 tabular-nums text-muted">{l.count}</span>
+                        </span>
+                        <Meter value={l.count} max={maxLoad} color={getSubjectColor(l.subject)} label={`${l.subject} : ${l.count} à faire`} />
+                      </button>
                     </li>
                   ))}
                 </ul>
-              </div>
-            ))
-          )}
-        </section>
-      </div>
-
-      {wide && (
-        <aside className="sc-rise sticky top-16 [animation-delay:80ms]">
-          {selected ? (
-            <section
-              key={selected.id}
-              className="sc-fade overflow-hidden rounded-[8px] border border-border bg-surface p-4 shadow-(--shadow-sm)"
-            >
-              <HomeworkDetail
-                hw={selected}
-                now={now}
-                saving={saving.has(selected.id)}
-                onToggle={() => onToggle(selected)}
-                onClose={() => setSelectedId(null)}
-              />
-            </section>
-          ) : (
-            !loading &&
-            items.length > 0 && (
-              <p className="flex items-center gap-2 rounded-[8px] border border-dashed border-border px-3.5 py-3 text-[12px] text-muted">
-                <Icon name="Info" size={14} className="text-subtle" />
-                Choisissez un devoir pour lire la consigne et ouvrir les pièces jointes.
-              </p>
-            )
-          )}
-        </aside>
-      )}
-    </main>
+              )}
+            </Panel>
+          </>
+        }
+      />
+    </Page>
   );
 }
 
-/* ── Progress ─────────────────────────────────────────────────────────────── */
+/* ── One due day ──────────────────────────────────────────────────────────── */
 
-function Progress({
-  done,
-  total,
-  loading,
-  subject,
+function DayPanel({
+  group,
+  now,
+  openId,
+  saving,
+  onOpen,
+  onToggle,
 }: {
-  done: number;
-  total: number;
-  loading: boolean;
-  subject: string | null;
+  group: DayGroup;
+  now: Date;
+  openId: string | null;
+  saving: Set<string>;
+  onOpen: (id: string) => void;
+  onToggle: (item: HomeworkEntry) => void;
 }) {
-  const complete = total > 0 && done === total;
-  return (
-    <section className="flex items-center gap-4 rounded-[8px] border border-border bg-surface px-4 py-3 shadow-(--shadow-sm)">
-      <div className="min-w-0 flex-1">
-        <div className="mb-2 flex items-baseline justify-between gap-3">
-          <p className="truncate text-[12.5px] font-medium">{subject ? `Avancement en ${subject}` : "Avancement"}</p>
-          <div className="shrink-0 text-[12px] tabular-nums text-muted">
-            {loading ? (
-              <Skeleton className="h-3 w-16" />
-            ) : (
-              <>
-                <CountUp value={done} className="font-semibold text-foreground" /> sur {total} fait
-                {done > 1 ? "s" : ""}
-              </>
-            )}
-          </div>
-        </div>
-        {/* Keyed on the ratio so the bar re-grows when it changes. */}
-        <Meter
-          key={`${done}/${total}`}
-          value={total ? done / total : 0}
-          color={complete ? "var(--success)" : "var(--accent)"}
-          label="Devoirs faits"
-        />
-      </div>
-      {complete && (
-        <span className="sc-pop flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-success text-white">
-          <Icon name="Check" size={16} />
-        </span>
-      )}
-    </section>
-  );
-}
-
-/* ── Subject filter ───────────────────────────────────────────────────────── */
-
-function SubjectFilter({
-  subjects,
-  items,
-  value,
-  onChange,
-}: {
-  subjects: string[];
-  items: HomeworkEntry[];
-  value: string | null;
-  onChange: (s: string | null) => void;
-}) {
-  const pendingIn = (s: string | null) => items.filter((h) => !h.done && (!s || h.subject === s)).length;
-  const chip = (s: string | null, label: string) => {
-    const on = value === s;
-    const n = pendingIn(s);
-    return (
-      <button
-        key={s ?? "all"}
-        type="button"
-        aria-pressed={on}
-        onClick={() => onChange(on && s ? null : s)}
-        className={cx(
-          "sc-press flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium",
-          "transition-[background-color,border-color,color,transform] duration-150",
-          on
-            ? "border-foreground bg-foreground text-background"
-            : "border-border bg-surface text-muted hover:border-[color-mix(in_oklch,var(--border),var(--foreground)_20%)] hover:text-foreground"
-        )}
-      >
-        {s && <span className="h-1.5 w-1.5 rounded-full" style={{ background: getSubjectColor(s) }} />}
-        <span className="max-w-[160px] truncate">{label}</span>
-        {n > 0 && <span className={cx("tabular-nums", on ? "opacity-70" : "text-subtle")}>{n}</span>}
-      </button>
-    );
-  };
-
-  return (
-    <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0" role="group" aria-label="Filtrer par matière">
-      {/* One scrolling line on phones, wrapped lines where there is room. */}
-      <div className="flex w-max gap-1.5 pb-0.5 md:w-auto md:flex-wrap">
-        {chip(null, "Toutes")}
-        {subjects.map((s) => chip(s, s))}
-      </div>
-    </div>
-  );
-}
-
-/* ── List ─────────────────────────────────────────────────────────────────── */
-
-function GroupHeader({ group }: { group: Group }) {
-  const allDone = group.items.every((h) => h.done);
   const left = group.items.filter((h) => !h.done).length;
   return (
-    <div className="sticky top-12 z-10 flex h-8 items-center gap-2 border-b border-separator bg-surface-2/95 px-3.5 backdrop-blur-sm">
-      <span
-        className={cx(
-          "text-[12px] font-semibold",
-          group.tone === "danger" ? "text-danger" : group.tone === "accent" ? "text-foreground" : "text-muted"
-        )}
-      >
-        {group.title}
-      </span>
-      {group.subtitle && <span className="truncate text-[11.5px] text-subtle">{group.subtitle}</span>}
-      <span className="ml-auto flex items-center gap-1.5 text-[11.5px] tabular-nums text-subtle">
-        {allDone ? (
-          <span key="done" className="sc-pop flex items-center gap-1 text-success">
+    <Panel
+      title={
+        <span className={cx(group.tone === "danger" ? "text-danger" : group.tone === "accent" ? "text-accent" : "")}>
+          {group.title}
+        </span>
+      }
+      meta={group.subtitle}
+      flush
+      actions={
+        left === 0 ? (
+          <span key="done" className="sc-pop flex items-center gap-1 text-[12px] font-medium text-success">
             <Icon name="Check" size={12} />
             Fait
           </span>
         ) : (
-          `${left} à faire`
-        )}
-      </span>
-    </div>
+          <span className="text-[12px] tabular-nums text-subtle">{left} à faire</span>
+        )
+      }
+    >
+      <ul className="divide-y divide-separator">
+        {group.items.map((hw, i) => {
+          const open = openId === hw.id;
+          return (
+            <li key={hw.id} id={`hw-${hw.id}`} className="sc-rise scroll-mt-16" style={{ animationDelay: `${Math.min(i, 6) * 30}ms` }}>
+              <HomeworkRow hw={hw} open={open} saving={saving.has(hw.id)} onToggle={() => onToggle(hw)} onOpen={() => onOpen(hw.id)} />
+              <Collapse open={open}>
+                <div className="border-t border-separator bg-background/60 px-3.5 pb-3.5 pt-3">
+                  <HomeworkDetail hw={hw} now={now} saving={saving.has(hw.id)} onToggle={() => onToggle(hw)} />
+                </div>
+              </Collapse>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
   );
 }
 
 function HomeworkRow({
   hw,
-  selected,
+  open,
   saving,
   onToggle,
-  onSelect,
+  onOpen,
 }: {
   hw: HomeworkEntry;
-  selected: boolean;
+  open: boolean;
   saving: boolean;
   onToggle: () => void;
-  onSelect: () => void;
+  onOpen: () => void;
 }) {
-  const color = getSubjectColor(hw.subject);
   const files = hw.documents?.length ?? 0;
   return (
-    <div
-      className={cx(
-        "group flex items-center gap-3 px-3.5 transition-colors duration-100",
-        selected ? "bg-accent-soft" : "hover:bg-surface-2"
-      )}
-    >
-      <Checkbox checked={hw.done} saving={saving} label={hw.title || hw.subject} onChange={onToggle} />
-
-      {/* The row itself opens the detail; the checkbox stays a separate target. */}
-      <button
-        type="button"
-        onClick={onSelect}
-        aria-expanded={selected}
-        className="flex min-w-0 flex-1 items-center gap-3 py-2.5 text-left"
-      >
+    <div className={cx("group flex items-center gap-3 px-3.5 transition-colors duration-100", open ? "bg-accent-soft" : "hover:bg-surface-2")}>
+      <Checkbox checked={hw.done} busy={saving} label={hw.title || hw.subject} onChange={onToggle} />
+      {/* The row opens the detail; the checkbox stays its own target. */}
+      <button type="button" onClick={onOpen} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 text-left">
         <span className="min-w-0 flex-1">
           <span className={cx("block truncate text-[13px] font-medium", hw.done && "text-muted")}>
             <Strike on={hw.done}>{hw.title || "Travail à faire"}</Strike>
           </span>
           <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color }} />
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: getSubjectColor(hw.subject) }} />
             <span className="truncate">{hw.subject}</span>
           </span>
         </span>
         {hw.isTest && <Badge tone="danger">Contrôle</Badge>}
         {files > 0 && (
-          <span
-            className="flex shrink-0 items-center gap-0.5 text-[11.5px] tabular-nums text-subtle"
-            title={`${files} pièce${files > 1 ? "s" : ""} jointe${files > 1 ? "s" : ""}`}
-          >
+          <span className="flex shrink-0 items-center gap-0.5 text-[11.5px] tabular-nums text-subtle" title={`${files} pièce${files > 1 ? "s" : ""} jointe${files > 1 ? "s" : ""}`}>
             <Icon name="Paperclip" size={12} />
             {files}
           </span>
         )}
         <Icon
-          name="ChevronRight"
+          name="ChevronDown"
           size={13}
-          className={cx(
-            "shrink-0 text-subtle transition-transform duration-200 ease-(--ease-out)",
-            selected ? "rotate-90 xl:translate-x-0.5 xl:rotate-0" : "group-hover:translate-x-0.5"
-          )}
+          className={cx("shrink-0 text-subtle transition-transform duration-200 ease-(--ease-out)", open && "rotate-180")}
         />
       </button>
-    </div>
-  );
-}
-
-/** A line drawn through the text from left to right, instead of popping in. */
-function Strike({ on, children }: { on: boolean; children: React.ReactNode }) {
-  return (
-    <span
-      className="bg-[linear-gradient(currentColor,currentColor)] bg-no-repeat transition-[background-size] duration-300 ease-(--ease-out)"
-      style={{ backgroundPosition: "0 58%", backgroundSize: on ? "100% 1px" : "0% 1px" }}
-    >
-      {children}
-    </span>
-  );
-}
-
-function Checkbox({
-  checked,
-  saving,
-  label,
-  onChange,
-}: {
-  checked: boolean;
-  saving: boolean;
-  label: string;
-  onChange: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={checked}
-      aria-busy={saving || undefined}
-      aria-label={`${label} : ${checked ? "fait" : "à faire"}`}
-      onClick={onChange}
-      disabled={saving}
-      className={cx(
-        "sc-press relative flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border",
-        "transition-[background-color,border-color,transform] duration-150",
-        checked
-          ? "border-success bg-success text-white"
-          : "border-[color-mix(in_oklch,var(--border),var(--foreground)_24%)] bg-surface hover:border-success",
-        saving && "opacity-60"
-      )}
-    >
-      {checked && (
-        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-          <path
-            d="M3.5 8.5l3 3 6-7"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            pathLength={1}
-            strokeDasharray={1}
-            strokeDashoffset={1}
-            style={{ animation: "sc-draw 0.25s var(--ease-out) forwards" }}
-          />
-        </svg>
-      )}
-    </button>
-  );
-}
-
-/** Height animation without measuring: a grid row going from 0fr to 1fr. */
-function Collapse({ open, children }: { open: boolean; children: React.ReactNode }) {
-  return (
-    <div
-      className={cx(
-        "grid transition-[grid-template-rows] duration-250 ease-(--ease-out)",
-        open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-      )}
-      inert={!open}
-    >
-      <div className="min-h-0 overflow-hidden">{open && children}</div>
     </div>
   );
 }
@@ -464,64 +420,29 @@ function HomeworkDetail({
   now,
   saving,
   onToggle,
-  onClose,
-  compact,
 }: {
   hw: HomeworkEntry;
   now: Date;
   saving: boolean;
   onToggle: () => void;
-  onClose?: () => void;
-  compact?: boolean;
 }) {
-  const due = parseDate(hw.dueDate);
   const given = hw.givenOn ? parseDate(hw.givenOn) : null;
-  const rel = relativeDay(due, now);
-  const near = rel === "Aujourd'hui" || rel === "Demain";
-  const color = getSubjectColor(hw.subject);
+  const due = parseDate(hw.dueDate);
+  const meta = [
+    isValidDate(due) ? `Pour le ${shortDate(due)}` : null,
+    given && isValidDate(given) ? `donné ${relativeDay(given, now) === "Hier" ? "hier" : `le ${shortDate(given)}`}` : null,
+    hw.teacher || null,
+  ].filter(Boolean);
   const docs = hw.documents ?? [];
-  const meta = [given && isValidDate(given) ? `Donné le ${shortDate(given)}` : null, hw.teacher || null].filter(
-    Boolean
-  );
 
   return (
-    <div className="flex flex-col gap-4">
-      {!compact && (
-        <header className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <p className="mb-1 flex items-center gap-1.5 text-[12px] font-medium text-muted">
-              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />
-              <span className="truncate">{hw.subject}</span>
-              {hw.isTest && <Badge tone="danger">Contrôle</Badge>}
-            </p>
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em]">
-              {!isValidDate(due) ? "Sans date" : near ? `Pour ${rel.toLowerCase()}` : `Pour le ${shortDate(due)}`}
-              {isValidDate(due) && <span className="font-normal text-muted"> · {longDate(due)}</span>}
-            </h2>
-            {meta.length > 0 && <p className="mt-0.5 text-[12px] text-subtle">{meta.join(" · ")}</p>}
-          </div>
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Fermer"
-              className="sc-press -mr-1.5 -mt-1 flex h-7 w-7 items-center justify-center rounded-(--radius) text-muted transition-[background-color,transform] hover:bg-surface-2 hover:text-foreground"
-            >
-              <Icon name="Cross" size={14} />
-            </button>
-          )}
-        </header>
-      )}
-      {compact && meta.length > 0 && <p className="text-[12px] text-subtle">{meta.join(" · ")}</p>}
+    <div className="flex flex-col gap-3.5">
+      {meta.length > 0 && <p className="text-[12px] text-subtle">{meta.join(" · ")}</p>}
 
       {hw.descriptionHtml ? (
-        <div
-          className="wap-mail text-[13px] [&_img]:my-2 [&_img]:rounded-[6px]"
-          // Sanitized server-side: scripts, event handlers and javascript: URLs removed.
-          dangerouslySetInnerHTML={{ __html: hw.descriptionHtml }}
-        />
+        <RichText html={hw.descriptionHtml} />
       ) : hw.description.trim() ? (
-        <p className="whitespace-pre-wrap text-[13px] leading-relaxed">{hw.description}</p>
+        <RichText html={textToHtml(hw.description)} />
       ) : (
         <p className="text-[12.5px] italic text-muted">Pas de consigne détaillée.</p>
       )}
@@ -530,10 +451,11 @@ function HomeworkDetail({
 
       <Button
         variant={hw.done ? "secondary" : "primary"}
+        size="sm"
         icon={hw.done ? "ArrowLeft" : "Check"}
         loading={saving}
         onClick={onToggle}
-        className={compact ? "self-start" : "w-full"}
+        className="self-start"
       >
         {hw.done ? "Remettre à faire" : "Marquer comme fait"}
       </Button>
@@ -554,7 +476,7 @@ function Attachments({ docs }: { docs: HomeworkDocument[] }) {
         Pièces jointes <span className="font-normal text-subtle">{docs.length}</span>
       </p>
       {images.length > 0 && (
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
           {images.map((d) => (
             <a
               key={d.id}
@@ -576,7 +498,7 @@ function Attachments({ docs }: { docs: HomeworkDocument[] }) {
         </div>
       )}
       {files.length > 0 && (
-        <ul className="divide-y divide-separator overflow-hidden rounded-[6px] border border-border">
+        <ul className="divide-y divide-separator overflow-hidden rounded-[6px] border border-border bg-surface">
           {files.map((d) => (
             <li key={d.id}>
               <a
@@ -598,23 +520,6 @@ function Attachments({ docs }: { docs: HomeworkDocument[] }) {
           ))}
         </ul>
       )}
-    </div>
-  );
-}
-
-function ListSkeleton() {
-  return (
-    <div>
-      <div className="h-8 border-b border-separator bg-surface-2" />
-      {[0, 1, 2, 3, 4].map((i) => (
-        <div key={i} className="flex items-center gap-3 border-b border-separator px-3.5 py-3 last:border-0">
-          <Skeleton className="h-[18px] w-[18px]" />
-          <div className="flex flex-1 flex-col gap-1.5">
-            <Skeleton className="h-3 w-3/5" />
-            <Skeleton className="h-2.5 w-1/4" />
-          </div>
-        </div>
-      ))}
     </div>
   );
 }

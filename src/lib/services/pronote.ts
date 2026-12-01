@@ -107,6 +107,8 @@ export async function getPronoteGrades(
       classAverage: points(g.average),
       classMin: points(g.min),
       classMax: points(g.max),
+      period: period.id,
+      periodLabel: period.name,
     });
   }
 

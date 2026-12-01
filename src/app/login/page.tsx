@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import Icon from "@/components/Icon";
@@ -88,7 +89,9 @@ export default function LoginPage() {
   const enterApp = async () => {
     if (!(await refreshSession())) {
       throw new Error(
-        "Connexion réussie, mais le navigateur n'a pas gardé la session. Vérifiez que les cookies sont autorisés, puis réessayez."
+        // Most often the server restarted between the two calls (sessions live
+        // in its memory); a browser blocking cookies gives the same symptom.
+        "Connexion réussie, mais la session n'a pas été retrouvée : le serveur a peut-être redémarré. Réessayez."
       );
     }
     router.replace("/");
@@ -308,7 +311,10 @@ function ServiceStep({ onSelect }: { onSelect: (s: Service) => void }) {
         <Icon name="Lock" size={13} className="mt-0.5 text-subtle" />
         <span>
           Votre mot de passe sert uniquement à ouvrir la session : Scoly ne le conserve pas. Vos données restent
-          chez votre établissement.
+          chez votre établissement.{" "}
+          <Link href="/legal#donnees" className="font-medium text-foreground underline-offset-2 hover:underline">
+            Mentions légales et confidentialité
+          </Link>
         </span>
       </p>
     </>

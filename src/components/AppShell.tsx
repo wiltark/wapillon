@@ -13,14 +13,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const isLoginPage = pathname === "/login";
+  // Readable without an account (legal notice must be reachable from the login screen).
+  const isPublic = isLoginPage || pathname === "/legal";
 
   useEffect(() => {
     if (isLoading) return;
-    if (!isAuthenticated && !isLoginPage) router.replace("/login");
+    if (!isAuthenticated && !isPublic) router.replace("/login");
     if (isAuthenticated && isLoginPage) router.replace("/");
-  }, [isLoading, isAuthenticated, isLoginPage, router]);
+  }, [isLoading, isAuthenticated, isLoginPage, isPublic, router]);
 
-  if (isLoginPage) return <>{children}</>;
+  // Public pages render bare for visitors; signed-in users get them inside the app.
+  if (isLoginPage || (isPublic && !isAuthenticated)) return <>{children}</>;
 
   if (isLoading || !isAuthenticated) {
     return (

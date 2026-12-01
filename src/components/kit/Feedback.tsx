@@ -110,3 +110,21 @@ export function Empty({
     </div>
   );
 }
+
+/** Placeholder rows for a list that is loading. */
+export function ListSkeleton({ rows = 4, leading = true }: { rows?: number; leading?: boolean }) {
+  return (
+    <div className="divide-y divide-separator" aria-hidden="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-3 px-3.5 py-3">
+          {leading && <Skeleton className="h-[18px] w-[18px]" />}
+          <div className="flex flex-1 flex-col gap-1.5">
+            <Skeleton className="h-3" style={{ width: `${60 - (i % 3) * 12}%` }} />
+            <Skeleton className="h-2.5 w-1/4" />
+          </div>
+          <Skeleton className="h-4 w-10" />
+        </div>
+      ))}
+    </div>
+  );
+}

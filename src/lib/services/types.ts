@@ -34,6 +34,14 @@ export interface Grade {
   classMin?: number;
   classMax?: number;
   isNew?: boolean;
+  /** Period code (ED "A001"…) and its label ("1er Trimestre"). */
+  period?: string;
+  periodLabel?: string;
+  /** Kind of assessment: "Devoir surveillé", "Oral"… */
+  kind?: string;
+  /** False when the school marks it as not counting toward averages. */
+  significant?: boolean;
+  comment?: string;
 }
 
 export interface SubjectAverage {
@@ -89,6 +97,14 @@ export interface AttendanceEntry {
   reason?: string;
   justified: boolean;
   subject?: string;
+  /** The school's own wording: "1 demi-journée", or a punishment's name ("Retenue"). Plain text. */
+  label?: string;
+  /** Who recorded or gave it. */
+  givenBy?: string;
+  /** Work set with a punishment. Plain text. */
+  work?: string;
+  /** Plain text. */
+  comment?: string;
 }
 
 /**
@@ -209,6 +225,8 @@ export function computeGeneralAverage(grades: Grade[]): number {
   let sum = 0;
   let coefSum = 0;
   for (const g of grades) {
+    // "Non significative" grades are shown but never averaged.
+    if (g.significant === false || !(g.outOf > 0)) continue;
     const norm = (g.value / g.outOf) * 20;
     sum += norm * g.coefficient;
     coefSum += g.coefficient;
@@ -219,6 +237,7 @@ export function computeGeneralAverage(grades: Grade[]): number {
 export function computeSubjectAverages(grades: Grade[]): SubjectAverage[] {
   const map = new Map<string, { sum: number; coef: number; classSum: number; count: number }>();
   for (const g of grades) {
+    if (g.significant === false || !(g.outOf > 0)) continue;
     const entry = map.get(g.subject) || { sum: 0, coef: 0, classSum: 0, count: 0 };
     const norm = (g.value / g.outOf) * 20;
     entry.sum += norm * g.coefficient;

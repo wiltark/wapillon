@@ -5,15 +5,24 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import Icon, { type IconName } from "@/components/Icon";
 import {
   Badge,
+  Checkbox,
+  Columns,
   CountUp,
   Empty,
   List,
+  ListSkeleton,
+  Page,
   Panel,
+  RichText,
   Row,
   Segmented,
   Skeleton,
   Stat,
+  StatStrip,
+  Strike,
   cx,
+  scoreColor,
+  textToHtml,
 } from "@/components/kit";
 import { TimeGrid, type GridDay } from "@/components/schedule/TimeGrid";
 import type { CourseLook } from "@/components/schedule/TimeGrid";
@@ -64,16 +73,6 @@ export interface HomeData {
   onToggleHomework?: (id: string, done: boolean) => void;
 }
 
-/** 0–20 scale colour: the usual French bands. */
-export function scoreColor(out20: number): string {
-  if (out20 < 8) return "var(--danger)";
-  if (out20 < 12) return "var(--warning)";
-  return "var(--success)";
-}
-
-const escapeHtml = (text: string) =>
-  text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
 const byDay = (entries: TimetableEntry[], day: Date) =>
   entries.filter((e) => isSameDay(parseDate(e.start), day));
 
@@ -93,27 +92,27 @@ export function HomeView(d: HomeData) {
   }
 
   return (
-    <main className="mx-auto flex max-w-[1240px] flex-col gap-4 p-4 sm:p-5">
+    <Page>
       <SchoolBanner {...d} />
-
-      <div className="sc-stagger flex flex-col gap-4">
-        <Stats {...d} todays={todays} />
-
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="sc-stagger flex min-w-0 flex-col gap-4">
+      <Stats {...d} todays={todays} />
+      <Columns
+        main={
+          <>
             <Schedule {...d} today={today} next={next} />
             <div className="grid items-start gap-4 md:grid-cols-2">
               <HomeworkPanel {...d} />
               <GradesPanel {...d} />
             </div>
-          </div>
-          <div className="sc-stagger flex min-w-0 flex-col gap-4">
+          </>
+        }
+        side={
+          <>
             <WhatsNew {...d} />
             <Informations {...d} />
-          </div>
-        </div>
-      </div>
-    </main>
+          </>
+        }
+      />
+    </Page>
   );
 }
 
@@ -233,23 +232,7 @@ function Stats({
     />,
   ];
 
-  return (
-    <section className="grid grid-cols-2 overflow-hidden rounded-[8px] border border-border bg-surface shadow-(--shadow-sm) lg:grid-cols-4">
-      {cells.map((cell, i) => (
-        <div
-          key={i}
-          className={cx(
-            "px-4 py-3.5",
-            i % 2 === 1 && "border-l border-separator",
-            i >= 2 && "border-t border-separator lg:border-t-0",
-            i === 2 && "lg:border-l"
-          )}
-        >
-          {cell}
-        </div>
-      ))}
-    </section>
-  );
+  return <StatStrip>{cells}</StatStrip>;
 }
 
 function SubjectHint({ name, color, suffix }: { name: string; color: string; suffix?: string }) {
@@ -331,7 +314,7 @@ function HomeworkPanel({ homework, now, onToggleHomework }: HomeData) {
   return (
     <Panel title="Devoirs" meta={homework.loading ? undefined : `${pending.length} à faire`} href="/homework" flush>
       {homework.loading ? (
-        <RowsSkeleton />
+        <ListSkeleton rows={3} />
       ) : pending.length === 0 ? (
         <Empty icon="Check" title="Rien à faire">Tous les devoirs sont faits.</Empty>
       ) : (
@@ -371,25 +354,17 @@ function HomeworkRow({
   const color = getSubjectColor(hw.subject);
   return (
     <div className={cx("flex items-center gap-2.5 px-3.5 py-2 transition-opacity duration-300", done && "opacity-50")}>
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={done}
-        aria-label={`Marquer « ${hw.title || hw.subject} » comme ${done ? "à faire" : "fait"}`}
-        onClick={() => {
+      <Checkbox
+        checked={done}
+        label={hw.title || hw.subject}
+        onChange={() => {
           setDone(!done);
           onToggle?.(hw.id, !done);
         }}
-        className={cx(
-          "sc-press flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-[background-color,border-color,transform] duration-150",
-          done ? "border-success bg-success text-white" : "border-[color-mix(in_oklch,var(--border),var(--foreground)_22%)] hover:border-success"
-        )}
-      >
-        {done && <Icon name="Check" size={11} className="sc-pop" />}
-      </button>
+      />
       <span className="min-w-0 flex-1">
-        <span className={cx("block truncate text-[13px] font-medium", done && "line-through")}>
-          {hw.title || hw.description || "Travail à faire"}
+        <span className="block truncate text-[13px] font-medium">
+          <Strike on={done}>{hw.title || hw.description || "Travail à faire"}</Strike>
         </span>
         <span className="flex items-center gap-1.5 text-[12px] text-muted">
           <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color }} />
@@ -409,7 +384,7 @@ function GradesPanel({ grades, now }: HomeData) {
   return (
     <Panel title="Dernières notes" href="/grades" flush>
       {grades.loading ? (
-        <RowsSkeleton />
+        <ListSkeleton rows={3} />
       ) : recent.length === 0 ? (
         <Empty icon="Grades" title="Aucune note">Elles apparaîtront ici dès leur publication.</Empty>
       ) : (
@@ -462,7 +437,7 @@ function WhatsNew({ timeline, now }: HomeData) {
   return (
     <Panel title="Quoi de neuf" meta={events.length ? `${events.length}` : undefined} flush>
       {timeline.loading ? (
-        <RowsSkeleton rows={4} />
+        <ListSkeleton rows={4} />
       ) : events.length === 0 ? (
         <Empty icon="Bell" title="Rien de nouveau">Les nouvelles notes, absences et messages s&apos;afficheront ici.</Empty>
       ) : (
@@ -532,7 +507,7 @@ function Informations({ notices, news }: HomeData) {
     // Plain-text sources are escaped, never injected as markup.
     ...news.data.map((n) => ({
       id: `news-${n.id}`,
-      html: n.contentHtml ?? escapeHtml(n.content).replace(/\n/g, "<br>"),
+      html: n.contentHtml ?? textToHtml(n.content),
       author: n.author,
       date: n.date,
       title: n.title,
@@ -560,53 +535,14 @@ function Informations({ notices, news }: HomeData) {
 }
 
 function Notice({ html, author, date, title }: { html: string; author?: string; date?: string; title?: string }) {
-  const [open, setOpen] = useState(false);
   return (
     <article className="px-3.5 py-3">
       <header className="mb-2 flex items-baseline justify-between gap-2 text-[11.5px] text-muted">
         <span className="truncate font-medium">{title || author || "Établissement"}</span>
         {date && <time className="shrink-0 tabular-nums text-subtle">{shortDate(parseDate(date))}</time>}
       </header>
-      <div className="relative">
-        <div
-          className={cx(
-            "wap-mail overflow-hidden text-[12.5px] transition-[max-height] duration-300 ease-(--ease-out) [&_img]:mx-auto [&_img]:rounded-[6px]",
-            open ? "max-h-[2000px]" : "max-h-[260px]"
-          )}
-          // Sanitized server-side (scripts, handlers and javascript: URLs removed).
-          dangerouslySetInnerHTML={{ __html: html }}
-        />
-        {!open && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-surface to-transparent" />
-        )}
-      </div>
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className="mt-1.5 flex items-center gap-1 text-[12px] font-medium text-accent transition-opacity hover:opacity-75"
-      >
-        {open ? "Réduire" : "Lire la suite"}
-        <Icon name="ChevronDown" size={12} className={cx("transition-transform duration-200", open && "rotate-180")} />
-      </button>
+      {/* Sanitized server-side, or escaped plain text. */}
+      <RichText html={html} collapsedHeight={260} className="text-[12.5px] [&_img]:mx-auto" />
     </article>
-  );
-}
-
-/* ── Shared ───────────────────────────────────────────────────────────────── */
-
-function RowsSkeleton({ rows = 3 }: { rows?: number }) {
-  return (
-    <div className="flex flex-col divide-y divide-separator">
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex items-center gap-3 px-3.5 py-2.5">
-          <Skeleton className="h-4 w-4" />
-          <div className="flex flex-1 flex-col gap-1.5">
-            <Skeleton className="h-3 w-3/5" />
-            <Skeleton className="h-2.5 w-2/5" />
-          </div>
-          <Skeleton className="h-4 w-10" />
-        </div>
-      ))}
-    </div>
   );
 }

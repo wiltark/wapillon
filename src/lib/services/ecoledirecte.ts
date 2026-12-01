@@ -432,6 +432,14 @@ export async function getEDGrades(
     token
   );
 
+  // Period labels ("1er Trimestre") keyed by the code each grade carries.
+  const periodLabels = new Map<string, string>();
+  if (Array.isArray(data?.periodes)) {
+    for (const p of data.periodes) {
+      if (p?.codePeriode && p?.periode) periodLabels.set(String(p.codePeriode), String(p.periode));
+    }
+  }
+
   const grades: Grade[] = [];
   if (data?.notes) {
     for (const note of data.notes) {
@@ -443,7 +451,8 @@ export async function getEDGrades(
       grades.push({
         id: String(note.id || `${note.codeMatiere}-${note.dateSaisie}`),
         subject: note.libelleMatiere || note.codeMatiere || "Inconnu",
-        title: note.depisteFor || note.typeDevoir || "Évaluation",
+        // `devoir` is the assessment's own name; the type is only a fallback.
+        title: note.devoir || note.typeDevoir || "Évaluation",
         value,
         outOf,
         coefficient: parseFloat(String(note.coef).replace(",", ".")) || 1,
@@ -451,6 +460,11 @@ export async function getEDGrades(
         classAverage: parseFloat(String(note.moyenneClasse).replace(",", ".")) || undefined,
         classMin: parseFloat(String(note.minClasse).replace(",", ".")) || undefined,
         classMax: parseFloat(String(note.maxClasse).replace(",", ".")) || undefined,
+        period: note.codePeriode ? String(note.codePeriode) : undefined,
+        periodLabel: note.codePeriode ? periodLabels.get(String(note.codePeriode)) : undefined,
+        kind: note.typeDevoir || undefined,
+        significant: note.nonSignificatif !== true,
+        comment: typeof note.commentaire === "string" && note.commentaire.trim() ? note.commentaire.trim() : undefined,
       });
     }
   }
@@ -685,6 +699,9 @@ export async function getEDAttendance(
         reason: item.motif || undefined,
         justified: Boolean(item.justifie),
         subject: item.matiere || undefined,
+        label: plainText(item.libelle),
+        givenBy: plainText(item.par),
+        comment: plainText(item.commentaire),
       });
     }
   }
@@ -699,12 +716,22 @@ export async function getEDAttendance(
           startTime: "",
           reason: item.motif || item.libelle || "",
           justified: true,
+          label: plainText(item.libelle),
+          givenBy: plainText(item.par),
+          work: plainText(item.aFaire),
+          comment: plainText(item.commentaire),
         });
       }
     }
   }
 
   return { records, newToken };
+}
+
+/** An optional free-text field as plain text, or undefined when empty. */
+function plainText(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  return stripHtml(value) || undefined;
 }
 
 function stripHtml(str: string): string {

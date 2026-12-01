@@ -116,3 +116,15 @@ export function Stat({
     </div>
   );
 }
+
+/** 0–20 scale colour: the usual French bands (red below 8, amber below 12). */
+export function scoreColor(out20: number): string {
+  if (out20 < 8) return "var(--danger)";
+  if (out20 < 12) return "var(--warning)";
+  return "var(--success)";
+}
+
+/** "15,5" — French decimal comma, no trailing zeros. */
+export function formatNumber(value: number, decimals = 2): string {
+  return new Intl.NumberFormat("fr-FR", { maximumFractionDigits: decimals }).format(value);
+}

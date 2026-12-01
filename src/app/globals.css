@@ -1,6 +1,4 @@
 @import "tailwindcss";
-/* Still read by the pages that have not been rebuilt on the new kit yet. */
-@import "@heroui/styles";
 
 /*
  * Scoly design tokens — "net et dense".
@@ -8,9 +6,8 @@
  * Cool neutrals, one ink-blue accent, small radii, 13px body. Colour is kept for
  * meaning (grades, absences, the current item); everything else is greyscale.
  *
- * Names follow HeroUI's so the not-yet-rebuilt pages pick up the new palette
- * without changes. Tokens with no HeroUI equivalent (`--subtle`, `--accent-soft`,
- * `--shadow-*`) are ours.
+ * Exposed to Tailwind below (bg-surface, text-muted, border-border…); use those
+ * utilities or var(--…) rather than raw colours.
  */
 
 @custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
@@ -228,15 +225,19 @@ body {
 .sc-spin    { animation: sc-spin 0.7s linear infinite; }
 .sc-now     { animation: sc-now-pulse 2.2s ease-out infinite; }
 
-/* Children come in one after another; 35ms apart keeps it a ripple, not a show. */
-.sc-stagger > * { animation: sc-rise 0.32s var(--ease-out) both; }
-.sc-stagger > :nth-child(2)  { animation-delay: 35ms; }
-.sc-stagger > :nth-child(3)  { animation-delay: 70ms; }
-.sc-stagger > :nth-child(4)  { animation-delay: 105ms; }
-.sc-stagger > :nth-child(5)  { animation-delay: 140ms; }
-.sc-stagger > :nth-child(6)  { animation-delay: 175ms; }
-.sc-stagger > :nth-child(7)  { animation-delay: 210ms; }
-.sc-stagger > :nth-child(n+8) { animation-delay: 245ms; }
+/*
+ * Children come in one after another; 35ms apart keeps it a ripple, not a show.
+ * Zero specificity (:where) so a child's own animation class — an error's
+ * shake, a pop — always wins over the generic rise.
+ */
+:where(.sc-stagger) > * { animation: sc-rise 0.32s var(--ease-out) both; }
+:where(.sc-stagger) > :where(:nth-child(2))  { animation-delay: 35ms; }
+:where(.sc-stagger) > :where(:nth-child(3))  { animation-delay: 70ms; }
+:where(.sc-stagger) > :where(:nth-child(4))  { animation-delay: 105ms; }
+:where(.sc-stagger) > :where(:nth-child(5))  { animation-delay: 140ms; }
+:where(.sc-stagger) > :where(:nth-child(6))  { animation-delay: 175ms; }
+:where(.sc-stagger) > :where(:nth-child(7))  { animation-delay: 210ms; }
+:where(.sc-stagger) > :where(:nth-child(n+8)) { animation-delay: 245ms; }
 
 /*
  * Pressed controls give a little under the finger. Only the transform is set
@@ -256,15 +257,6 @@ body {
   animation: sc-shimmer 1.4s linear infinite;
 }
 
-/* Kept for the pages that still use the previous class names. */
-.wap-in, .wap-rise { animation: sc-fade 0.18s ease-out both; }
-.wap-shimmer {
-  background: linear-gradient(90deg, var(--surface-secondary) 25%, var(--surface-tertiary) 50%, var(--surface-secondary) 75%);
-  background-size: 200% 100%;
-  animation: sc-shimmer 1.4s linear infinite;
-}
-.wap-now-dot { animation: sc-now-pulse 2.2s ease-out infinite; }
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -274,6 +266,71 @@ body {
   }
   .sc-spin { animation: sc-spin 1.4s linear infinite !important; }
 }
+
+/* ── Accessibility preferences ──────────────────────────────────────────── */
+/*
+ * Set from Réglages › Accessibilité and stored in the browser; src/lib/a11y.ts
+ * puts them on <html> as data-* attributes (before first paint, see layout).
+ */
+
+/* Bigger everything, like browser zoom but remembered by the app. */
+html[data-text="large"]  { zoom: 1.125; }
+html[data-text="xlarge"] { zoom: 1.25; }
+
+/* Stronger text and lines. Light first; the dark rule below is more specific. */
+html[data-contrast="high"] {
+  --foreground: oklch(12% 0 0);
+  --muted: oklch(36% 0.01 270);
+  --subtle: oklch(44% 0.01 270);
+  --border: oklch(66% 0.008 270);
+  --separator: oklch(78% 0.006 270);
+  --accent: oklch(44% 0.22 268);
+  --danger: oklch(48% 0.2 25);
+  --success: oklch(46% 0.13 155);
+  --warning: oklch(54% 0.14 60);
+}
+html.dark[data-contrast="high"],
+html[data-theme="dark"][data-contrast="high"] {
+  --foreground: oklch(100% 0 0);
+  --muted: oklch(86% 0.006 270);
+  --subtle: oklch(78% 0.006 270);
+  --border: oklch(52% 0.008 270);
+  --separator: oklch(40% 0.006 270);
+  --accent: oklch(76% 0.14 268);
+  --accent-foreground: oklch(14% 0.01 270);
+  --danger: oklch(74% 0.17 25);
+  --success: oklch(80% 0.15 155);
+  --warning: oklch(85% 0.14 80);
+}
+
+/* Atkinson Hyperlegible: letters designed to be told apart. */
+html[data-font="legible"] body { font-family: var(--font-legible), ui-sans-serif, system-ui, sans-serif; }
+
+/* More room between letters, words and lines (helps many dyslexic readers). */
+html[data-spacing="wide"] body { letter-spacing: 0.03em; word-spacing: 0.12em; }
+html[data-spacing="wide"] :where(p, li, dd, .wap-mail) { line-height: 1.75; }
+
+html[data-links="underline"] :where(main, .wap-mail) a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+html[data-focus="strong"] :focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--accent-soft);
+}
+
+/* Same as the system setting, chosen in the app instead. */
+html[data-motion="reduce"] *,
+html[data-motion="reduce"] *::before,
+html[data-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  animation-delay: 0ms !important;
+  transition-duration: 0.01ms !important;
+}
+html[data-motion="reduce"] .sc-spin { animation: sc-spin 1.4s linear infinite !important; }
 
 /* ── Mail body ────────────────────────────────────────────────────────────── */
 /*

@@ -6,12 +6,10 @@ import { Segmented } from "@/components/kit";
 import { HomeworkView, type HomeworkFilter } from "@/components/homework/HomeworkView";
 import { useApiData } from "@/lib/auth-context";
 import { addDays, isSameDay, parseDate, startOfDay } from "@/lib/dates";
-import { useMediaQuery } from "@/lib/useMediaQuery";
 import type { HomeworkEntry } from "@/lib/services/types";
 
 export default function HomeworkPage() {
   const now = useMemo(() => new Date(), []);
-  const wide = useMediaQuery("(min-width: 1280px)");
   const { data, loading, error } = useApiData<HomeworkEntry[]>("/api/homework", []);
 
   // Local overrides on top of the server list, so a tick shows at once.
@@ -87,7 +85,6 @@ export default function HomeworkPage() {
         error={error}
         now={now}
         filter={filter}
-        wide={wide}
         saving={saving}
         saveError={saveError}
         onToggle={toggle}

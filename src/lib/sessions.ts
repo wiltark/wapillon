@@ -85,13 +85,14 @@ export function createSession(data: {
     activeChildId: data.children?.[0]?.id,
   };
   sessions.set(id, session);
-  console.log("[session] Created session:", id, "- total sessions:", sessions.size);
+  // Never log the id itself: it is the bearer credential for this session.
+  console.log("[session] Created - total sessions:", sessions.size);
   return session;
 }
 
 export function getSession(id: string): InternalSession | null {
   const session = sessions.get(id);
-  console.log("[session] Lookup:", id, "- found:", !!session, "- total sessions:", sessions.size);
+  if (!session) console.log("[session] Lookup missed - total sessions:", sessions.size);
   if (!session) return null;
   if (Date.now() - session.createdAt > SESSION_TTL) {
     sessions.delete(id);

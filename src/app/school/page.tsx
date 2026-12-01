@@ -1,141 +1,42 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo } from "react";
 import Header from "@/components/Header";
-import Icon from "@/components/Icon";
-import { Badge, Empty, LoadingPanel, Panel, Rows } from "@/components/ui";
+import { SchoolView } from "@/components/school/SchoolView";
 import { useApiData, useAuth } from "@/lib/auth-context";
 import type { SchoolPage } from "@/lib/services/ecoledirecte";
 
-export default function SchoolPage() {
+export default function SchoolPagesPage() {
   const { session } = useAuth();
-  const { data: pages, loading } = useApiData<SchoolPage[]>("/api/school", []);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const now = useMemo(() => new Date(), []);
+  const { data, loading, error } = useApiData<SchoolPage[]>("/api/school", []);
+  const pages = Array.isArray(data) ? data : [];
 
-  if (loading) {
-    return (
-      <>
-        <Header title="Mon établissement" subtitle="Chargement…" />
-        <main className="p-4 space-y-4 sm:p-6">
-          <LoadingPanel rows={5} />
-        </main>
-      </>
-    );
-  }
-
-  const notices = pages.filter((p) => p.kind === "notice");
-  const workspaces = pages.filter((p) => p.kind === "workspace");
+  const notices = pages.filter((p) => p.kind === "notice").length;
+  const workspaces = pages.length - notices;
+  const subtitle =
+    loading || error || pages.length === 0
+      ? session?.student?.school || undefined
+      : [
+          notices ? `${notices} information${notices > 1 ? "s" : ""}` : null,
+          workspaces ? `${workspaces} espace${workspaces > 1 ? "s" : ""}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
 
   return (
     <>
-      <Header
-        title="Mon établissement"
-        subtitle={session?.student?.school || `${pages.length} publications`}
+      <Header title="Vie de la classe" subtitle={subtitle} />
+      <SchoolView
+        pages={pages}
+        loading={loading}
+        error={error}
+        now={now}
+        schoolName={session?.student?.school || undefined}
+        schoolLogo={session?.schoolLogo}
+        classLabel={session?.student?.className || undefined}
+        service={session?.service}
       />
-      <main className="p-4 space-y-4 sm:p-6">
-        {pages.length === 0 && (
-          <Panel>
-            <Empty icon="Info">
-              Votre établissement n&apos;a publié aucune page pour le moment.
-            </Empty>
-          </Panel>
-        )}
-
-        {notices.length > 0 && (
-          <Panel title="Informations" meta={`${notices.length} publications`} flush>
-            <Rows>
-              {notices.map((page) => (
-                <PageRow
-                  key={page.id}
-                  page={page}
-                  open={openId === page.id}
-                  onToggle={() => setOpenId(openId === page.id ? null : page.id)}
-                />
-              ))}
-            </Rows>
-          </Panel>
-        )}
-
-        {workspaces.length > 0 && (
-          <Panel
-            title="Espaces de travail"
-            meta={`${workspaces.length} espaces`}
-            flush
-            delay={0.05}
-          >
-            <Rows>
-              {workspaces.map((page) => (
-                <PageRow
-                  key={page.id}
-                  page={page}
-                  open={openId === page.id}
-                  onToggle={() => setOpenId(openId === page.id ? null : page.id)}
-                />
-              ))}
-            </Rows>
-          </Panel>
-        )}
-      </main>
     </>
-  );
-}
-
-function PageRow({
-  page,
-  open,
-  onToggle,
-}: {
-  page: SchoolPage;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const isWorkspace = page.kind === "workspace";
-
-  return (
-    <div>
-      <button
-        type="button"
-        onClick={onToggle}
-        className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-default/40"
-      >
-        <span
-          className="w-[3px] self-stretch rounded-full shrink-0"
-          style={{ background: isWorkspace ? "var(--success)" : "var(--accent)" }}
-        />
-        <Icon
-          name={isWorkspace ? "Folder" : "Info"}
-          size={14}
-          color={isWorkspace ? "var(--success)" : "var(--accent)"}
-        />
-        <span className="flex-1 min-w-0">
-          <span className="block truncate text-[13px] font-medium">{page.title}</span>
-          <span className="block truncate text-[11px]" style={{ color: "var(--muted)" }}>
-            {[page.author, page.date].filter(Boolean).join(" · ") || "Établissement"}
-          </span>
-        </span>
-
-        {isWorkspace && page.isMember && <Badge tone="success">Membre</Badge>}
-        {isWorkspace && page.memberCount != null && (
-          <span className="text-[11px] tabular-nums" style={{ color: "var(--muted)" }}>
-            {page.memberCount}
-          </span>
-        )}
-
-        <Icon name={open ? "ChevronUp" : "ChevronDown"} size={13} color="var(--muted)" />
-      </button>
-
-      {open && (
-        <div className="px-4 pb-4 pt-1" style={{ background: "var(--surface-secondary)" }}>
-          {page.bodyHtml ? (
-            // Sanitized server-side — scripts and handlers are already stripped.
-            <div className="wap-mail" dangerouslySetInnerHTML={{ __html: page.bodyHtml }} />
-          ) : (
-            <p className="text-[13px]" style={{ color: "var(--muted)" }}>
-              Aucun contenu détaillé.
-            </p>
-          )}
-        </div>
-      )}
-    </div>
   );
 }
