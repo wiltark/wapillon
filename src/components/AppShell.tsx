@@ -1,12 +1,12 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import Sidebar, { SidebarProvider } from "./Sidebar";
 import MobileNav from "./MobileNav";
-import Icon from "./Icon";
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { LogoMark } from "./Logo";
+import { Spinner } from "./kit";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const { isLoading, isAuthenticated } = useAuth();
@@ -15,38 +15,34 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const isLoginPage = pathname === "/login";
 
   useEffect(() => {
-    if (!isLoading && !isAuthenticated && !isLoginPage) {
-      router.replace("/login");
-    }
+    if (isLoading) return;
+    if (!isAuthenticated && !isLoginPage) router.replace("/login");
+    if (isAuthenticated && isLoginPage) router.replace("/");
   }, [isLoading, isAuthenticated, isLoginPage, router]);
 
-  if (isLoading) {
+  if (isLoginPage) return <>{children}</>;
+
+  if (isLoading || !isAuthenticated) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Icon name="Logo" size={32} className="animate-pulse text-accent" />
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4" aria-busy="true">
+        <LogoMark size={36} animated />
+        <span className="sc-fade-in text-subtle [animation-delay:400ms]">
+          <Spinner size={14} />
+        </span>
+        <span className="sr-only">Chargement…</span>
       </div>
     );
-  }
-
-  if (isLoginPage) {
-    return <>{children}</>;
-  }
-
-  if (!isAuthenticated) {
-    return null;
   }
 
   return (
     <SidebarProvider>
       <Sidebar />
-      {/*
-        `.wap-shell` takes its left margin from --sb-w, the same variable that
-        sizes the sidebar, so the two cannot drift apart. No inline margin here:
-        it would outrank the media queries and push the page on phones, where
-        the sidebar is an overlay.
-      */}
-      <div className="wap-shell min-h-screen pb-16 transition-[margin] duration-200 ease-out md:pb-0">
-        {children}
+      {/* Left margin comes from --sb-w in globals.css, the sidebar's own width. */}
+      <div className="sc-shell min-h-dvh pb-[calc(3rem+env(safe-area-inset-bottom))] md:pb-0">
+        {/* Keyed on the route so each page fades in instead of snapping. */}
+        <div key={pathname} className="sc-fade">
+          {children}
+        </div>
       </div>
       <MobileNav />
     </SidebarProvider>

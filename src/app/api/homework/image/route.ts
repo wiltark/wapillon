@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/sessions";
+import { USER_AGENT } from "@/lib/services/ecoledirecte";
 
-const USER_AGENT = "BlocksDirecte/1.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 EDMOBILE v7.8.2";
 const ALLOWED_HOST = "ecoledirecte.com";
 
 export async function GET(req: NextRequest): Promise<NextResponse> {

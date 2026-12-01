@@ -1,18 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createSession } from "@/lib/sessions";
-import { validateED2FA } from "@/lib/services/ecoledirecte";
+import { createSession, isSecureRequest } from "@/lib/sessions";
+import { EDError, validateED2FA } from "@/lib/services/ecoledirecte";
 import { withLog } from "@/lib/logger";
 
 async function handler(req: NextRequest): Promise<NextResponse> {
   try {
     const body = await req.json();
-    const { twoFAToken, answer, username, password } = body;
+    const { twoFAToken, answer, password, uuid } = body;
+    const username = typeof body.username === "string" ? body.username.trim() : "";
 
-    if (!twoFAToken || !answer || !username || !password) {
+    if (!twoFAToken || !answer || !username || !password || !uuid) {
       return NextResponse.json({ error: "Données manquantes" }, { status: 400 });
     }
 
-    const result = await validateED2FA(twoFAToken, answer, username, password);
+    const result = await validateED2FA(twoFAToken, answer, username, password, uuid);
 
     const session = createSession({
       service: "ecoledirecte",
@@ -23,6 +24,7 @@ async function handler(req: NextRequest): Promise<NextResponse> {
       role: result.role,
       children: result.children,
       modules: result.modules,
+      schoolLogo: result.schoolLogo,
     });
 
     const response = NextResponse.json({
@@ -33,10 +35,11 @@ async function handler(req: NextRequest): Promise<NextResponse> {
       children: session.children ?? [],
       modules: session.modules ?? [],
       activeChildId: session.activeChildId,
+      schoolLogo: session.schoolLogo,
     });
     response.cookies.set("session_id", session.id, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isSecureRequest(req),
       sameSite: "lax",
       path: "/",
       maxAge: 24 * 60 * 60,
@@ -44,7 +47,8 @@ async function handler(req: NextRequest): Promise<NextResponse> {
     return response;
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erreur de vérification";
-    return NextResponse.json({ error: message }, { status: 401 });
+    const status = err instanceof EDError ? err.status : 401;
+    return NextResponse.json({ error: message }, { status });
   }
 }
 

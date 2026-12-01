@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createSession } from "@/lib/sessions";
-import { loginEcoleDirecte, type ED2FAChallenge } from "@/lib/services/ecoledirecte";
+import { createSession, isSecureRequest } from "@/lib/sessions";
+import { EDError, loginEcoleDirecte, type ED2FAChallenge } from "@/lib/services/ecoledirecte";
 import { loginPronote } from "@/lib/services/pronote";
 import { withLog } from "@/lib/logger";
 
@@ -11,7 +11,9 @@ function is2FA(result: unknown): result is ED2FAChallenge {
 async function handler(req: NextRequest): Promise<NextResponse> {
   try {
     const body = await req.json();
-    const { service, username, password, pronoteUrl } = body;
+    const { service, password, pronoteUrl } = body;
+    // Phones capitalise or pad the first word; ED identifiers never contain spaces.
+    const username = typeof body.username === "string" ? body.username.trim() : "";
 
     if (!service || !username || !password) {
       return NextResponse.json(
@@ -31,6 +33,7 @@ async function handler(req: NextRequest): Promise<NextResponse> {
           propositions: result.propositions,
           rawPropositions: result.rawPropositions,
           twoFAToken: result.twoFAToken,
+          uuid: result.uuid,
         });
       }
 
@@ -43,6 +46,7 @@ async function handler(req: NextRequest): Promise<NextResponse> {
         role: result.role,
         children: result.children,
         modules: result.modules,
+        schoolLogo: result.schoolLogo,
       });
 
       const response = NextResponse.json({
@@ -53,10 +57,11 @@ async function handler(req: NextRequest): Promise<NextResponse> {
         children: session.children ?? [],
         modules: session.modules ?? [],
         activeChildId: session.activeChildId,
+        schoolLogo: session.schoolLogo,
       });
       response.cookies.set("session_id", session.id, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
+        secure: isSecureRequest(req),
         sameSite: "lax",
         path: "/",
         maxAge: 24 * 60 * 60,
@@ -85,7 +90,7 @@ async function handler(req: NextRequest): Promise<NextResponse> {
       });
       response.cookies.set("session_id", session.id, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
+        secure: isSecureRequest(req),
         sameSite: "lax",
         path: "/",
         maxAge: 24 * 60 * 60,
@@ -99,7 +104,8 @@ async function handler(req: NextRequest): Promise<NextResponse> {
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erreur de connexion";
-    return NextResponse.json({ error: message }, { status: 401 });
+    const status = err instanceof EDError ? err.status : 401;
+    return NextResponse.json({ error: message }, { status });
   }
 }
 

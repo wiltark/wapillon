@@ -56,16 +56,25 @@ export interface HomeworkEntry {
   subject: string;
   title: string;
   description: string;
-  descriptionHtml?: string; // sanitized HTML with img srcs replaced by proxy URLs
+  /** Sanitized HTML (formatting, links, images through our proxy). */
+  descriptionHtml?: string;
   dueDate: string;
   done: boolean;
   documents?: HomeworkDocument[];
+  /** A test is announced for that day rather than work to hand in. */
+  isTest?: boolean;
+  /** When the teacher set it. */
+  givenOn?: string;
+  teacher?: string;
 }
 
 export interface NewsEntry {
   id: string;
   title: string;
+  /** Plain text. */
   content: string;
+  /** Sanitized HTML, when the source is rich text (École Directe). */
+  contentHtml?: string;
   date: string;
   author: string;
   category: "info" | "event" | "urgent" | "menu";
@@ -158,6 +167,23 @@ export interface SessionData {
   activeChildId?: string;
   /** Features this school has enabled; drives which nav entries appear. */
   modules?: SchoolModule[];
+  /** The school's own logo, already routed through our image proxy. */
+  schoolLogo?: string;
+}
+
+/**
+ * One line of the student's "Quoi de neuf" feed: a new grade, an absence, a
+ * document or a message, as École Directe lists them on its home page.
+ */
+export interface TimelineEvent {
+  id: string;
+  date: string;
+  kind: "grade" | "absence" | "document" | "message" | "schoollife" | "other";
+  /** What happened, e.g. "Nouvelle évaluation". */
+  title: string;
+  /** Usually the subject or the sender. */
+  subtitle?: string;
+  detail?: string;
 }
 
 // Colors assigned to subjects

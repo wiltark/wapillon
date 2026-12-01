@@ -1,165 +1,279 @@
 @import "tailwindcss";
+/* Still read by the pages that have not been rebuilt on the new kit yet. */
 @import "@heroui/styles";
+
 /*
- * HeroUI Theme Customization
- * Add this to your global.css after importing @heroui/styles
- * Only includes variables users need to customize
- * @see https://heroui.com/docs/react/getting-started/theming
+ * Scoly design tokens — "net et dense".
+ *
+ * Cool neutrals, one ink-blue accent, small radii, 13px body. Colour is kept for
+ * meaning (grades, absences, the current item); everything else is greyscale.
+ *
+ * Names follow HeroUI's so the not-yet-rebuilt pages pick up the new palette
+ * without changes. Tokens with no HeroUI equivalent (`--subtle`, `--accent-soft`,
+ * `--shadow-*`) are ours.
  */
+
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 :root,
 .light,
-.default,
-[data-theme="light"],
-[data-theme="default"] {
-  /* Theme Colors (Light Mode) */
-  --accent: oklch(62.04% 0.1950 244.55);
-  --accent-foreground: oklch(99.11% 0 0);
-  --background: oklch(97.02% 0.0000 244.55);
-  --border: oklch(90.00% 0.0000 244.55);
-  --danger: oklch(65.32% 0.2328 24.63);
-  --danger-foreground: oklch(99.11% 0 0);
-  --default: oklch(94.00% 0.0000 244.55);
-  --default-foreground: oklch(21.03% 0.0059 244.55);
-  --field-background: oklch(100.00% 0.0000 244.55);
-  --field-border: transparent;
-  --field-foreground: oklch(21.03% 0.0000 244.55);
-  --field-placeholder: oklch(55.17% 0.0000 244.55);
-  --focus: oklch(62.04% 0.1950 244.55);
-  --foreground: oklch(21.03% 0.0000 244.55);
-  --muted: oklch(55.17% 0.0000 244.55);
-  --overlay: oklch(100.00% 0.0000 244.55);
-  --overlay-foreground: oklch(21.03% 0.0000 244.55);
-  --scrollbar: oklch(87.10% 0.0000 244.55);
-  --segment: oklch(100.00% 0.0000 244.55);
-  --segment-foreground: oklch(21.03% 0.0000 244.55);
-  --separator: oklch(92.00% 0.0000 244.55);
-  --success: oklch(73.29% 0.1935 149.70);
-  --success-foreground: oklch(21.03% 0.0059 149.70);
-  --surface: oklch(100.00% 0.0000 244.55);
-  --surface-foreground: oklch(21.03% 0.0000 244.55);
-  --surface-secondary: oklch(95.24% 0.0000 244.55);
-  --surface-secondary-foreground: oklch(21.03% 0.0000 244.55);
-  --surface-tertiary: oklch(93.73% 0.0000 244.55);
-  --surface-tertiary-foreground: oklch(21.03% 0.0000 244.55);
-  --warning: oklch(78.19% 0.1585 71.22);
-  --warning-foreground: oklch(21.03% 0.0059 71.22);
+[data-theme="light"] {
+  color-scheme: light;
 
-  /* Border Radius */
-  --radius: 0.25rem;
-  --field-radius: 0.5rem;
+  --background: oklch(98.4% 0.002 270);
+  --surface: oklch(100% 0 0);
+  --surface-secondary: oklch(96.7% 0.003 270);
+  --surface-tertiary: oklch(94.6% 0.004 270);
+  --default: oklch(96.2% 0.003 270);
+  --border: oklch(91.6% 0.004 270);
+  --separator: oklch(94.2% 0.003 270);
 
-  /* Font Family */
-  /* Make sure to load Geist font in your app */
-  --font-sans: var(--font-geist);
+  --foreground: oklch(21% 0.008 270);
+  --muted: oklch(52% 0.01 270);
+  --subtle: oklch(66% 0.008 270);
+
+  --accent: oklch(53% 0.21 268);
+  --accent-foreground: oklch(100% 0 0);
+  --accent-soft: color-mix(in oklch, var(--accent) 10%, transparent);
+
+  --danger: oklch(57% 0.2 25);
+  --danger-foreground: oklch(100% 0 0);
+  --success: oklch(58% 0.14 155);
+  --success-foreground: oklch(100% 0 0);
+  --warning: oklch(70% 0.15 68);
+  --warning-foreground: oklch(21% 0.008 68);
+
+  --focus: var(--accent);
+  --field-background: var(--surface);
+  --field-foreground: var(--foreground);
+  --field-placeholder: var(--subtle);
+  --field-border: var(--border);
+  --overlay: var(--surface);
+  --overlay-foreground: var(--foreground);
+  --segment: var(--surface);
+  --segment-foreground: var(--foreground);
+  --scrollbar: oklch(86% 0.004 270);
+  --default-foreground: var(--foreground);
+  --surface-foreground: var(--foreground);
+  --surface-secondary-foreground: var(--foreground);
+  --surface-tertiary-foreground: var(--foreground);
+
+  --shadow-sm: 0 1px 2px oklch(20% 0.01 270 / 0.06);
+  --shadow-md: 0 4px 16px -4px oklch(20% 0.01 270 / 0.12), 0 1px 3px oklch(20% 0.01 270 / 0.06);
+
+  --radius: 6px;
+  --field-radius: 6px;
 }
 
 .dark,
 [data-theme="dark"] {
   color-scheme: dark;
-  /* Theme Colors (Dark Mode) */
-  --accent: oklch(62.04% 0.1950 244.55);
-  --accent-foreground: oklch(99.11% 0 0);
-  --background: oklch(12.00% 0.0000 244.55);
-  --border: oklch(28.00% 0.0000 244.55);
-  --danger: oklch(59.40% 0.1967 23.52);
-  --danger-foreground: oklch(99.11% 0 0);
-  --default: oklch(27.40% 0.0000 244.55);
-  --default-foreground: oklch(99.11% 0 0);
-  --field-background: oklch(21.03% 0.0000 244.55);
-  --field-border: transparent;
-  --field-foreground: oklch(99.11% 0.0000 244.55);
-  --field-placeholder: oklch(70.50% 0.0000 244.55);
-  --focus: oklch(62.04% 0.1950 244.55);
-  --foreground: oklch(99.11% 0.0000 244.55);
-  --muted: oklch(70.50% 0.0000 244.55);
-  --overlay: oklch(21.03% 0.0000 244.55);
-  --overlay-foreground: oklch(99.11% 0.0000 244.55);
-  --scrollbar: oklch(70.50% 0.0000 244.55);
-  --segment: oklch(39.64% 0.0000 244.55);
-  --segment-foreground: oklch(99.11% 0.0000 244.55);
-  --separator: oklch(25.00% 0.0000 244.55);
-  --success: oklch(73.29% 0.1935 149.70);
-  --success-foreground: oklch(21.03% 0.0059 149.70);
-  --surface: oklch(21.03% 0.0000 244.55);
-  --surface-foreground: oklch(99.11% 0.0000 244.55);
-  --surface-secondary: oklch(25.70% 0.0000 244.55);
-  --surface-secondary-foreground: oklch(99.11% 0.0000 244.55);
-  --surface-tertiary: oklch(27.21% 0.0000 244.55);
-  --surface-tertiary-foreground: oklch(99.11% 0.0000 244.55);
-  --warning: oklch(82.03% 0.1388 75.23);
-  --warning-foreground: oklch(21.03% 0.0059 75.23);
+
+  --background: oklch(15.5% 0.004 270);
+  --surface: oklch(18.5% 0.005 270);
+  --surface-secondary: oklch(22.5% 0.006 270);
+  --surface-tertiary: oklch(25.5% 0.006 270);
+  --default: oklch(23% 0.006 270);
+  --border: oklch(27.5% 0.006 270);
+  --separator: oklch(23.5% 0.005 270);
+
+  --foreground: oklch(95% 0.003 270);
+  --muted: oklch(70% 0.008 270);
+  --subtle: oklch(55% 0.008 270);
+
+  --accent: oklch(62% 0.17 268);
+  --accent-foreground: oklch(100% 0 0);
+  --accent-soft: color-mix(in oklch, var(--accent) 16%, transparent);
+
+  --danger: oklch(65% 0.19 25);
+  --success: oklch(70% 0.14 155);
+  --success-foreground: oklch(18% 0.01 155);
+  --warning: oklch(78% 0.14 72);
+
+  --scrollbar: oklch(34% 0.006 270);
+
+  --shadow-sm: 0 1px 2px oklch(0% 0 0 / 0.3);
+  --shadow-md: 0 8px 24px -6px oklch(0% 0 0 / 0.5), 0 0 0 1px var(--border);
 }
 
-/* ── Animations ───────────────────────────────────────────────────────────── */
-@keyframes wap-in {
-  from { opacity: 0; transform: translateY(10px); }
-  to   { opacity: 1; transform: translateY(0);    }
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-secondary);
+  --color-surface-3: var(--surface-tertiary);
+  --color-border: var(--border);
+  --color-separator: var(--separator);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
 }
-@keyframes wap-pulse-scale {
-  0%, 100% { transform: scale(1);    opacity: 1;   }
-  50%      { transform: scale(0.85); opacity: 0.5; }
+
+/* ── Base ─────────────────────────────────────────────────────────────────── */
+
+html {
+  -webkit-text-size-adjust: 100%;
 }
-@keyframes wap-rise {
-  from { opacity: 0; transform: translateY(14px); }
-  to   { opacity: 1; transform: translateY(0);    }
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  /* Inter: single-storey "a" off, open digits; reads cleaner at 12–13px. */
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
-@keyframes wap-shimmer {
+
+::selection {
+  background: color-mix(in oklch, var(--accent) 28%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+
+/* ── Shell ────────────────────────────────────────────────────────────────── */
+/*
+ * `--sb-w` is the sidebar's width AND the shell's left margin, so the two can
+ * never disagree. Nothing about the layout is set inline in JSX: an inline
+ * width would outrank these media queries.
+ */
+:root { --sb-w: 0px; }
+@media (min-width: 768px) { :root { --sb-w: 232px; } }
+
+.sc-sidebar {
+  width: 272px;
+  transform: translateX(-100%);
+}
+.sc-sidebar[data-open] { transform: translateX(0); }
+@media (min-width: 768px) {
+  .sc-sidebar { width: var(--sb-w); transform: none; }
+}
+
+.sc-shell { margin-left: var(--sb-w); }
+
+/* ── Motion ───────────────────────────────────────────────────────────────── */
+/*
+ * Small and fast: things settle into place, they don't perform. Every
+ * animation here is switched off under prefers-reduced-motion (bottom of file).
+ */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes sc-fade {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes sc-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes sc-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sc-pop {
+  from { opacity: 0; transform: scale(0.4); }
+  to   { opacity: 1; transform: scale(1); }
+}
+@keyframes sc-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes sc-grow-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes sc-shake {
+  0%, 100% { transform: translateX(0); }
+  20%      { transform: translateX(-4px); }
+  40%      { transform: translateX(4px); }
+  60%      { transform: translateX(-2px); }
+  80%      { transform: translateX(2px); }
+}
+@keyframes sc-draw { to { stroke-dashoffset: 0; } }
+@keyframes sc-menu {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes sc-shimmer {
   from { background-position: 200% 0; }
   to   { background-position: -200% 0; }
 }
+@keyframes sc-spin { to { transform: rotate(360deg); } }
+@keyframes sc-now-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--danger) 55%, transparent); }
+  70%      { box-shadow: 0 0 0 6px transparent; }
+}
 
-.wap-in           { animation: wap-in          0.4s ease-out both;        }
-.wap-rise         { animation: wap-rise        0.5s ease-out both;        }
-.wap-pulse-accent { animation: wap-pulse-scale 1.4s ease-in-out infinite; }
+.sc-fade    { animation: sc-fade 0.18s var(--ease-out) both; }
+.sc-rise    { animation: sc-rise 0.32s var(--ease-out) both; }
+.sc-fade-in { animation: sc-fade-in 0.2s ease-out both; }
+.sc-pop     { animation: sc-pop 0.22s var(--ease-spring) both; }
+.sc-shake   { animation: sc-shake 0.36s ease-in-out; }
+/* Error message: settles in, then one short shake so the eye goes to it. */
+.sc-error   { animation: sc-fade 0.18s var(--ease-out) both, sc-shake 0.36s ease-in-out 0.12s; }
+.sc-menu    { animation: sc-menu 0.14s var(--ease-out) both; transform-origin: top; }
+.sc-grow-x  { animation: sc-grow-x 0.6s var(--ease-out) both; transform-origin: left; }
+.sc-grow-y  { animation: sc-grow-y 0.5s var(--ease-out) both; transform-origin: bottom; }
+.sc-spin    { animation: sc-spin 0.7s linear infinite; }
+.sc-now     { animation: sc-now-pulse 2.2s ease-out infinite; }
 
-/* Loading placeholder: a sheen travelling across a neutral block */
-.wap-shimmer {
+/* Children come in one after another; 35ms apart keeps it a ripple, not a show. */
+.sc-stagger > * { animation: sc-rise 0.32s var(--ease-out) both; }
+.sc-stagger > :nth-child(2)  { animation-delay: 35ms; }
+.sc-stagger > :nth-child(3)  { animation-delay: 70ms; }
+.sc-stagger > :nth-child(4)  { animation-delay: 105ms; }
+.sc-stagger > :nth-child(5)  { animation-delay: 140ms; }
+.sc-stagger > :nth-child(6)  { animation-delay: 175ms; }
+.sc-stagger > :nth-child(7)  { animation-delay: 210ms; }
+.sc-stagger > :nth-child(n+8) { animation-delay: 245ms; }
+
+/*
+ * Pressed controls give a little under the finger. Only the transform is set
+ * here: these classes are unlayered, so a `transition` shorthand would override
+ * every Tailwind transition on the element. Each control lists `transform` in
+ * its own transition instead.
+ */
+.sc-press:active:not(:disabled) { transform: scale(0.97); }
+.sc-shimmer {
   background: linear-gradient(
     90deg,
-    var(--default) 25%,
-    color-mix(in oklch, var(--default) 50%, var(--surface)) 50%,
-    var(--default) 75%
+    var(--surface-secondary) 25%,
+    var(--surface-tertiary) 50%,
+    var(--surface-secondary) 75%
   );
   background-size: 200% 100%;
-  animation: wap-shimmer 1.4s linear infinite;
+  animation: sc-shimmer 1.4s linear infinite;
 }
 
-/* ── Sidebar ──────────────────────────────────────────────────────────────── */
-/*
- * One source of truth: `--sb-w` is the sidebar's width AND the shell's left
- * margin, so the two can never disagree. Each breakpoint sets it once.
- *
- * Nothing about the layout is set inline in JSX — an inline width or margin
- * outranks every media query, which is exactly how the earlier version ended up
- * overlapping the page.
- */
-/*
- * `--sb-w` is the sidebar's width AND the shell's left margin, so the two can
- * never disagree. It is declared on :root and only ever overridden there.
- *
- * Nothing about the layout is set inline in JSX — an inline width or margin
- * outranks every media query, which is how an earlier version ended up
- * overlapping the page.
- */
-:root { --sb-w: 0px; }                                   /* phones: overlay drawer */
-@media (min-width: 768px) { :root { --sb-w: 250px; } }   /* md and up: pinned open */
-
-.wap-sidebar {
-  width: 280px;              /* drawer width on phones */
-  transform: translateX(-100%);
+/* Kept for the pages that still use the previous class names. */
+.wap-in, .wap-rise { animation: sc-fade 0.18s ease-out both; }
+.wap-shimmer {
+  background: linear-gradient(90deg, var(--surface-secondary) 25%, var(--surface-tertiary) 50%, var(--surface-secondary) 75%);
+  background-size: 200% 100%;
+  animation: sc-shimmer 1.4s linear infinite;
 }
-.wap-sidebar[data-open] { transform: translateX(0); }
+.wap-now-dot { animation: sc-now-pulse 2.2s ease-out infinite; }
 
-.wap-shell { margin-left: var(--sb-w); }
-
-@media (min-width: 768px) {
-  .wap-sidebar {
-    width: var(--sb-w);
-    transform: none;         /* pinned open from md up — never collapses */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
   }
+  .sc-spin { animation: sc-spin 1.4s linear infinite !important; }
 }
-
 
 /* ── Mail body ────────────────────────────────────────────────────────────── */
 /*
@@ -177,7 +291,7 @@
 .wap-mail h1, .wap-mail h2, .wap-mail h3,
 .wap-mail h4, .wap-mail h5, .wap-mail h6 {
   margin: 1.2em 0 0.5em;
-  font-weight: 700;
+  font-weight: 650;
   line-height: 1.3;
 }
 .wap-mail h1 { font-size: 1.4em; }
@@ -188,7 +302,7 @@
 .wap-mail ol { list-style: decimal; }
 .wap-mail li { margin: 0.2em 0; }
 .wap-mail a { color: var(--accent); text-decoration: underline; }
-.wap-mail strong, .wap-mail b { font-weight: 700; }
+.wap-mail strong, .wap-mail b { font-weight: 650; }
 .wap-mail em, .wap-mail i { font-style: italic; }
 .wap-mail del { text-decoration: line-through; opacity: 0.7; }
 .wap-mail hr { margin: 1.2em 0; border: 0; border-top: 1px solid var(--border); }
@@ -202,21 +316,17 @@
   padding: 0.1em 0.35em;
   border-radius: 4px;
   background: var(--surface-secondary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 0.9em;
 }
 .wap-mail pre {
   margin: 0 0 0.75em;
   padding: 0.8em;
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--surface-secondary);
   overflow-x: auto;
 }
-.wap-mail img {
-  max-width: 100%;
-  height: auto;
-  border-radius: 8px;
-}
+.wap-mail img { max-width: 100%; height: auto; border-radius: 6px; }
 /* Senders often set fixed pixel widths; let the table scroll instead of the page */
 .wap-mail table {
   max-width: 100%;
@@ -232,114 +342,8 @@
 }
 .wap-mail th { background: var(--surface-secondary); font-weight: 600; }
 /* Mail is often authored for a white background — keep dark mode readable */
-:root[data-theme="dark"] .wap-mail [style*="color:#fff"],
-:root[data-theme="dark"] .wap-mail [style*="color: #fff"],
-:root[data-theme="dark"] .wap-mail [style*="color:white"] {
+.dark .wap-mail [style*="color:#fff"],
+.dark .wap-mail [style*="color: #fff"],
+.dark .wap-mail [style*="color:white"] {
   color: var(--foreground) !important;
-}
-
-/* Timeline "now" marker: a quiet pulse so the eye finds the current time */
-@keyframes wap-now-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--danger) 55%, transparent); }
-  70%      { box-shadow: 0 0 0 7px transparent; }
-}
-.wap-now-dot { animation: wap-now-pulse 2.2s ease-out infinite; }
-
-/* Login screen: service rows lean toward the accent on hover */
-.wap-service        { transition: border-color 0.18s ease, transform 0.18s ease; }
-.wap-service:hover  { border-color: var(--accent); transform: translateY(-2px);  }
-.wap-service:active { transform: translateY(0); }
-
-@media (prefers-reduced-motion: reduce) {
-  .wap-in, .wap-rise, .wap-pulse-accent, .wap-shimmer { animation: none; }
-  .wap-service, .wap-service:hover { transition: none; transform: none; }
-}/*
- * HeroUI Theme Customization
- * Add this to your global.css after importing @heroui/styles
- * Only includes variables users need to customize
- * @see https://heroui.com/docs/react/getting-started/theming
- */
-
-:root,
-.light,
-.default,
-[data-theme="light"],
-[data-theme="default"] {
-  /* Theme Colors (Light Mode) */
-  --accent: oklch(62.04% 0.1950 244.55);
-  --accent-foreground: oklch(99.11% 0 0);
-  --background: oklch(97.02% 0.0000 244.55);
-  --border: oklch(90.00% 0.0000 244.55);
-  --danger: oklch(65.32% 0.2328 24.63);
-  --danger-foreground: oklch(99.11% 0 0);
-  --default: oklch(94.00% 0.0000 244.55);
-  --default-foreground: oklch(21.03% 0.0059 244.55);
-  --field-background: oklch(100.00% 0.0000 244.55);
-  --field-border: transparent;
-  --field-foreground: oklch(21.03% 0.0000 244.55);
-  --field-placeholder: oklch(55.17% 0.0000 244.55);
-  --focus: oklch(62.04% 0.1950 244.55);
-  --foreground: oklch(21.03% 0.0000 244.55);
-  --muted: oklch(55.17% 0.0000 244.55);
-  --overlay: oklch(100.00% 0.0000 244.55);
-  --overlay-foreground: oklch(21.03% 0.0000 244.55);
-  --scrollbar: oklch(87.10% 0.0000 244.55);
-  --segment: oklch(100.00% 0.0000 244.55);
-  --segment-foreground: oklch(21.03% 0.0000 244.55);
-  --separator: oklch(92.00% 0.0000 244.55);
-  --success: oklch(73.29% 0.1935 149.70);
-  --success-foreground: oklch(21.03% 0.0059 149.70);
-  --surface: oklch(100.00% 0.0000 244.55);
-  --surface-foreground: oklch(21.03% 0.0000 244.55);
-  --surface-secondary: oklch(95.24% 0.0000 244.55);
-  --surface-secondary-foreground: oklch(21.03% 0.0000 244.55);
-  --surface-tertiary: oklch(93.73% 0.0000 244.55);
-  --surface-tertiary-foreground: oklch(21.03% 0.0000 244.55);
-  --warning: oklch(78.19% 0.1585 71.22);
-  --warning-foreground: oklch(21.03% 0.0059 71.22);
-
-  /* Border Radius */
-  --radius: 0.25rem;
-  --field-radius: 0.5rem;
-
-  /* Font Family */
-  /* Make sure to load Geist font in your app */
-  --font-sans: var(--font-geist);
-}
-
-.dark,
-[data-theme="dark"] {
-  color-scheme: dark;
-  /* Theme Colors (Dark Mode) */
-  --accent: oklch(62.04% 0.1950 244.55);
-  --accent-foreground: oklch(99.11% 0 0);
-  --background: oklch(12.00% 0.0000 244.55);
-  --border: oklch(28.00% 0.0000 244.55);
-  --danger: oklch(59.40% 0.1967 23.52);
-  --danger-foreground: oklch(99.11% 0 0);
-  --default: oklch(27.40% 0.0000 244.55);
-  --default-foreground: oklch(99.11% 0 0);
-  --field-background: oklch(21.03% 0.0000 244.55);
-  --field-border: transparent;
-  --field-foreground: oklch(99.11% 0.0000 244.55);
-  --field-placeholder: oklch(70.50% 0.0000 244.55);
-  --focus: oklch(62.04% 0.1950 244.55);
-  --foreground: oklch(99.11% 0.0000 244.55);
-  --muted: oklch(70.50% 0.0000 244.55);
-  --overlay: oklch(21.03% 0.0000 244.55);
-  --overlay-foreground: oklch(99.11% 0.0000 244.55);
-  --scrollbar: oklch(70.50% 0.0000 244.55);
-  --segment: oklch(39.64% 0.0000 244.55);
-  --segment-foreground: oklch(99.11% 0.0000 244.55);
-  --separator: oklch(25.00% 0.0000 244.55);
-  --success: oklch(73.29% 0.1935 149.70);
-  --success-foreground: oklch(21.03% 0.0059 149.70);
-  --surface: oklch(21.03% 0.0000 244.55);
-  --surface-foreground: oklch(99.11% 0.0000 244.55);
-  --surface-secondary: oklch(25.70% 0.0000 244.55);
-  --surface-secondary-foreground: oklch(99.11% 0.0000 244.55);
-  --surface-tertiary: oklch(27.21% 0.0000 244.55);
-  --surface-tertiary-foreground: oklch(99.11% 0.0000 244.55);
-  --warning: oklch(82.03% 0.1388 75.23);
-  --warning-foreground: oklch(21.03% 0.0059 75.23);
 }

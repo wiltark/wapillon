@@ -2,24 +2,20 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useAuth } from "@/lib/auth-context";
+import Icon from "@/components/Icon";
+import { Logo } from "@/components/Logo";
 import {
   Alert,
   Button,
-  Chip,
-  InputGroup,
-  Label,
-  Radio,
-  RadioGroup,
-  SearchField,
-  Separator,
+  ChoiceList,
+  List,
+  PasswordField,
+  Row,
+  Segmented,
   Spinner,
-  Tabs,
   TextField,
-  Typography,
-} from "@heroui/react";
-import { useAuth } from "@/lib/auth-context";
-import Icon, { type IconName } from "@/components/Icon";
-import { RowItem, Rows } from "@/components/ui";
+} from "@/components/kit";
 import type { DirectorySchool, NearbyInstance } from "@/lib/services/pronote-schools";
 
 type Service = "ecoledirecte" | "pronote";
@@ -29,6 +25,8 @@ interface TwoFactorState {
   propositions: string[];
   rawPropositions: string[];
   twoFAToken: string;
+  /** Device id the challenge was issued to; the 2FA re-login must reuse it. */
+  uuid: string;
 }
 
 /** The Pronote instance the user signs in to. */
@@ -39,71 +37,95 @@ interface PronoteSchool {
 
 type FinderMode = "name" | "gps" | "url";
 
-/**
- * One screen at a time: pick a service → (Pronote: find the school) → sign in →
- * answer the security question.
- */
+/** One screen at a time: service → (Pronote: school) → credentials → security question. */
 type Step =
   | { name: "service" }
   | { name: "school" }
   | { name: "credentials"; service: Service }
   | { name: "twofa"; service: Service; twoFA: TwoFactorState };
 
-const SERVICES: Record<
-  Service,
-  { name: string; logo: string; hint: string; features: string[] }
-> = {
+const SERVICES: Record<Service, { name: string; logo: string; hint: string; userHint: string }> = {
   ecoledirecte: {
     name: "École Directe",
     logo: "/ecoledirecte.svg",
-    hint: "Identifiants de l'établissement",
-    features: ["Relevé de notes", "Vie scolaire", "Actualités"],
+    hint: "Élève ou parent",
+    userHint: "L'identifiant de votre compte École Directe, élève ou parent.",
   },
   pronote: {
     name: "Pronote",
     logo: "/pronote.svg",
     hint: "Espace élève",
-    features: ["Emploi du temps", "Cahier de textes", "Compétences"],
+    userHint: "L'identifiant de votre espace élève Pronote.",
   },
 };
+
+/** Reads an API response without assuming it is JSON (a crashed route returns HTML). */
+async function readJson(res: Response): Promise<Record<string, unknown>> {
+  try {
+    return await res.json();
+  } catch {
+    return {};
+  }
+}
 
 export default function LoginPage() {
   const [step, setStep] = useState<Step>({ name: "service" });
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [school, setSchool] = useState<PronoteSchool | null>(null);
-  // Kept here so "Changer" on the credentials screen comes back to the same search
+  // Kept here so "Changer" on the credentials screen returns to the same search
   const [finderMode, setFinderMode] = useState<FinderMode>("name");
   const [schoolQuery, setSchoolQuery] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [answer, setAnswer] = useState({ display: "", raw: "" });
+  // Index into the propositions: two answers can decode to the same text.
+  const [answer, setAnswer] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const { refreshSession } = useAuth();
   const router = useRouter();
 
+  /** The cookie was set by the login route; make sure the browser kept it. */
+  const enterApp = async () => {
+    if (!(await refreshSession())) {
+      throw new Error(
+        "Connexion réussie, mais le navigateur n'a pas gardé la session. Vérifiez que les cookies sont autorisés, puis réessayez."
+      );
+    }
+    router.replace("/");
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Enter still submits while the button spins, and a second ED login would
+    // invalidate the first one's security question.
+    if (loading) return;
     setLoading(true);
     setError(null);
 
     try {
       if (step.name === "twofa") {
+        const raw = answer === null ? undefined : step.twoFA.rawPropositions[answer];
+        if (!raw) return;
         const res = await fetch("/api/auth/2fa", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             twoFAToken: step.twoFA.twoFAToken,
-            answer: answer.raw,
-            username,
+            answer: raw,
+            uuid: step.twoFA.uuid,
+            username: username.trim(),
             password,
           }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Réponse incorrecte");
-        await refreshSession();
-        router.push("/");
+        const data = await readJson(res);
+        if (!res.ok) {
+          // ED accepts one answer per question: going back is the only way to
+          // get a fresh one, so don't leave the user retrying a dead token.
+          setAnswer(null);
+          setStep({ name: "credentials", service: step.service });
+          throw new Error(String(data.error || "Réponse incorrecte. Reconnectez-vous."));
+        }
+        await enterApp();
         return;
       }
 
@@ -114,30 +136,33 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           service: step.service,
-          username,
+          username: username.trim(),
           password,
           ...(step.service === "pronote" ? { pronoteUrl: school?.url } : {}),
         }),
       });
-      const data = await res.json();
+      const data = await readJson(res);
 
-      if (data.twoFactor) {
+      if (res.ok && data.twoFactor) {
+        setAnswer(null);
         setStep({
           name: "twofa",
           service: step.service,
           twoFA: {
-            question: data.question,
-            propositions: data.propositions || [],
-            rawPropositions: data.rawPropositions || [],
-            twoFAToken: data.twoFAToken,
+            question: String(data.question || "Question de sécurité"),
+            propositions: (data.propositions as string[]) || [],
+            rawPropositions: (data.rawPropositions as string[]) || [],
+            twoFAToken: String(data.twoFAToken),
+            uuid: String(data.uuid),
           },
         });
         return;
       }
 
-      if (!res.ok) throw new Error(data.error || "Échec de la connexion");
-      await refreshSession();
-      router.push("/");
+      if (!res.ok) {
+        throw new Error(String(data.error || `Échec de la connexion (erreur ${res.status}). Réessayez.`));
+      }
+      await enterApp();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erreur de connexion");
     } finally {
@@ -148,12 +173,11 @@ export default function LoginPage() {
   const goBack = () => {
     setError(null);
     if (step.name === "twofa") {
-      setAnswer({ display: "", raw: "" });
+      setAnswer(null);
       setStep({ name: "credentials", service: step.service });
     } else if (step.name === "credentials" && step.service === "pronote") {
       setStep({ name: "school" });
     } else {
-      setUsername("");
       setPassword("");
       setSchool(null);
       setSchoolQuery("");
@@ -163,13 +187,14 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex" style={{ background: "var(--background)" }}>
-      {/* ── Left: the form ───────────────────────────────────────────────── */}
-      <div className="flex w-full md:w-[480px] shrink-0 items-center justify-center px-6 py-14 overflow-y-auto">
-        {/* key remounts on step change so each screen replays its entrance */}
-        <div key={step.name} className="wap-rise w-full max-w-[360px] flex flex-col gap-8">
-          <Brand />
+    <div className="flex min-h-dvh flex-col bg-background">
+      <header className="flex h-14 shrink-0 items-center px-5">
+        <Logo size={22} />
+      </header>
 
+      <main className="flex flex-1 justify-center px-5 pb-16 pt-[8vh]">
+        {/* key remounts each screen so focus and entrance reset */}
+        <div key={step.name} className="sc-fade flex w-full max-w-[360px] flex-col gap-6">
           {step.name === "service" && (
             <ServiceStep
               onSelect={(service) => {
@@ -196,16 +221,13 @@ export default function LoginPage() {
           {step.name === "credentials" && (
             <CredentialsStep
               service={step.service}
+              school={school}
               username={username}
               password={password}
-              school={school}
-              showPassword={showPassword}
               loading={loading}
               error={error}
               onUsername={setUsername}
               onPassword={setPassword}
-              onChangeSchool={goBack}
-              onTogglePassword={() => setShowPassword((v) => !v)}
               onBack={goBack}
               onSubmit={submit}
             />
@@ -223,69 +245,77 @@ export default function LoginPage() {
             />
           )}
         </div>
-      </div>
-
-      {/* ── Right: the showcase ──────────────────────────────────────────── */}
-      <Showcase step={step} />
+      </main>
     </div>
   );
 }
 
-function Brand() {
+/* ── Shared ───────────────────────────────────────────────────────────────── */
+
+function Heading({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2.5">
-      <div
-        className="h-9 w-9 rounded-xl flex items-center justify-center"
-        style={{ background: "var(--accent)" }}
-      >
-        <Icon name="Logo" size={18} color="var(--accent-foreground)" />
-      </div>
-      <Typography type="h4">Scoly</Typography>
+    <div className="flex flex-col gap-1.5">
+      <h1 className="text-[20px] font-semibold tracking-[-0.02em]">{title}</h1>
+      {children && <p className="text-[13px] leading-relaxed text-muted">{children}</p>}
     </div>
   );
 }
 
-/* ── Screen 1 — choose a service ──────────────────────────────────────────── */
+function ServiceLogo({ service, size = 28 }: { service: Service; size?: number }) {
+  return (
+    <span
+      className="flex shrink-0 items-center justify-center overflow-hidden rounded-(--radius) border border-border bg-white"
+      style={{ width: size, height: size }}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={SERVICES[service].logo} alt="" style={{ width: size * 0.74, height: size * 0.74 }} className="object-contain" />
+    </span>
+  );
+}
+
+function BackButton({ onClick, label = "Retour" }: { onClick: () => void; label?: string }) {
+  return (
+    <Button variant="ghost" size="sm" icon="ArrowLeft" onClick={onClick} className="-ml-2 self-start">
+      {label}
+    </Button>
+  );
+}
+
+/* ── 1 · Service ──────────────────────────────────────────────────────────── */
 
 function ServiceStep({ onSelect }: { onSelect: (s: Service) => void }) {
   return (
     <>
-      <Heading title="Bienvenue" subtitle="Choisissez votre service pour continuer." />
+      <Heading title="Se connecter">Choisissez le service utilisé par votre établissement.</Heading>
 
-      <div className="flex flex-col gap-3">
-        {(Object.keys(SERVICES) as Service[]).map((key) => (
-          <Button
-            key={key}
-            variant="outline"
-            size="lg"
-            fullWidth
-            onPress={() => onSelect(key)}
-            className="wap-service justify-start h-auto py-4"
-          >
-            <span className="h-8 w-8 shrink-0 rounded-lg bg-white flex items-center justify-center overflow-hidden">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={SERVICES[key].logo} alt="" className="h-5 w-5 object-contain" />
-            </span>
-            <span className="flex-1 flex flex-col items-start gap-0.5 min-w-0">
-              <span className="font-semibold">{SERVICES[key].name}</span>
-              <span className="text-xs font-normal opacity-60">{SERVICES[key].hint}</span>
-            </span>
-            <Icon name="ChevronRight" size={14} />
-          </Button>
-        ))}
+      <div className="overflow-hidden rounded-[8px] border border-border bg-surface shadow-(--shadow-sm)">
+        <List>
+          {(Object.keys(SERVICES) as Service[]).map((key) => (
+            <Row
+              key={key}
+              onClick={() => onSelect(key)}
+              icon={<ServiceLogo service={key} />}
+              title={SERVICES[key].name}
+              description={SERVICES[key].hint}
+              trailing={<Icon name="ChevronRight" size={14} className="text-subtle" />}
+              className="py-2.5"
+            />
+          ))}
+        </List>
       </div>
 
-      <div className="flex flex-col gap-4">
-        <Separator />
-        <Typography type="body-xs" color="muted">
-          Vos identifiants ne sont jamais stockés — seul un jeton sécurisé est conservé.
-        </Typography>
-      </div>
+      <p className="flex gap-2 text-[12px] leading-relaxed text-muted">
+        <Icon name="Lock" size={13} className="mt-0.5 text-subtle" />
+        <span>
+          Votre mot de passe sert uniquement à ouvrir la session : Scoly ne le conserve pas. Vos données restent
+          chez votre établissement.
+        </span>
+      </p>
     </>
   );
 }
 
-/* ── Screen 1b — find the Pronote school ──────────────────────────────────── */
+/* ── 1b · Pronote school ──────────────────────────────────────────────────── */
 
 function SchoolStep({
   mode,
@@ -304,46 +334,33 @@ function SchoolStep({
 }) {
   return (
     <>
-      <Heading
-        title="Votre établissement"
-        subtitle="Retrouvez votre établissement pour vous connecter à Pronote."
+      <BackButton onClick={onBack} />
+      <Heading title="Votre établissement">Retrouvez votre espace Pronote.</Heading>
+
+      <Segmented
+        label="Méthode de recherche"
+        block
+        value={mode}
+        onChange={onMode}
+        options={[
+          { value: "name", label: "Par nom" },
+          { value: "gps", label: "À proximité" },
+          { value: "url", label: "Par adresse" },
+        ]}
       />
 
-      <Tabs
-        selectedKey={mode}
-        onSelectionChange={(key) => onMode(key as FinderMode)}
-        className="w-full flex flex-col gap-5"
-      >
-        <Tabs.ListContainer>
-          <Tabs.List aria-label="Méthode de recherche" className="w-full">
-            <Tabs.Tab id="name" className="flex-1">
-              Par nom
-              <Tabs.Indicator />
-            </Tabs.Tab>
-            <Tabs.Tab id="gps" className="flex-1">
-              Autour de moi
-              <Tabs.Indicator />
-            </Tabs.Tab>
-            <Tabs.Tab id="url" className="flex-1">
-              Par URL
-              <Tabs.Indicator />
-            </Tabs.Tab>
-          </Tabs.List>
-        </Tabs.ListContainer>
-
-        <Tabs.Panel id="name">
-          <NameFinder query={query} onQuery={onQuery} onPick={onPick} />
-        </Tabs.Panel>
-        <Tabs.Panel id="gps">
-          <NearbyFinder onPick={onPick} />
-        </Tabs.Panel>
-        <Tabs.Panel id="url">
-          <UrlFinder onPick={onPick} />
-        </Tabs.Panel>
-      </Tabs>
-
-      <BackLink onPress={onBack} />
+      {mode === "name" && <NameFinder query={query} onQuery={onQuery} onPick={onPick} />}
+      {mode === "gps" && <NearbyFinder onPick={onPick} />}
+      {mode === "url" && <UrlFinder onPick={onPick} />}
     </>
+  );
+}
+
+function SchoolResults({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="max-h-[320px] overflow-y-auto rounded-[8px] border border-border bg-surface shadow-(--shadow-sm)">
+      <List>{children}</List>
+    </div>
   );
 }
 
@@ -374,9 +391,9 @@ function NameFinder({
         const res = await fetch(`/api/pronote/schools?q=${encodeURIComponent(trimmed)}`, {
           signal: controller.signal,
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Recherche impossible");
-        setResults(data);
+        const data = await readJson(res);
+        if (!res.ok) throw new Error(String(data.error || "Recherche impossible"));
+        setResults(data as unknown as DirectorySchool[]);
         setError(null);
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -397,14 +414,12 @@ function NameFinder({
     setError(null);
     try {
       const res = await fetch(`/api/pronote/resolve?uai=${encodeURIComponent(s.uai)}`);
-      const data = await res.json();
+      const data = await readJson(res);
       if (res.status === 404) {
-        throw new Error(
-          "Aucun espace Pronote trouvé pour cet établissement. Essayez « Autour de moi » ou « Par URL »."
-        );
+        throw new Error("Aucun espace Pronote trouvé pour cet établissement. Essayez « À proximité » ou « Par adresse ».");
       }
-      if (!res.ok) throw new Error(data.error || "Recherche impossible");
-      onPick({ name: s.name, url: data.url });
+      if (!res.ok) throw new Error(String(data.error || "Recherche impossible"));
+      onPick({ name: s.name, url: String(data.url) });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Recherche impossible");
       setResolving(null);
@@ -415,46 +430,45 @@ function NameFinder({
 
   return (
     <div className="flex flex-col gap-3">
-      <SearchField value={query} onChange={onQuery} aria-label="Rechercher un établissement">
-        <SearchField.Group>
-          <SearchField.SearchIcon />
-          <SearchField.Input placeholder="Ex. Lycée Victor Hugo Nantes" autoFocus />
-          <SearchField.ClearButton />
-        </SearchField.Group>
-      </SearchField>
+      <TextField
+        aria-label="Rechercher un établissement"
+        type="search"
+        icon="Search"
+        value={query}
+        onChange={(e) => onQuery(e.target.value)}
+        placeholder="Nom, ville ou code UAI"
+        autoFocus
+        autoComplete="off"
+        suffix={searching ? <Spinner size={13} className="text-subtle" /> : undefined}
+        hint={!active ? "Tapez au moins 3 caractères." : undefined}
+      />
 
-      {error && <ErrorAlert message={error} />}
+      {error && <Alert key={error}>{error}</Alert>}
 
-      {!active ? (
-        <Typography type="body-xs" color="muted">
-          Collèges et lycées — tapez le nom, la ville ou le code UAI.
-        </Typography>
-      ) : shown === null ? (
-        searching && (
-          <div className="flex items-center gap-2" style={{ color: "var(--muted)" }}>
-            <Spinner color="current" size="sm" />
-            <Typography type="body-xs" color="muted">
-              Recherche…
-            </Typography>
-          </div>
-        )
-      ) : shown.length === 0 ? (
-        <Typography type="body-xs" color="muted">
-          {searching ? "Recherche…" : "Aucun établissement trouvé."}
-        </Typography>
-      ) : (
-        <SchoolList>
+      {shown && shown.length === 0 && !searching && (
+        <p className="text-[12.5px] text-muted">Aucun établissement trouvé pour « {trimmed} ».</p>
+      )}
+
+      {shown && shown.length > 0 && (
+        <SchoolResults>
           {shown.map((s) => (
-            <SchoolRow
+            <Row
               key={s.uai}
+              onClick={() => pick(s)}
               title={s.name}
-              meta={`${s.city} · ${s.postalCode}`}
-              pending={resolving === s.uai}
+              description={`${s.city} · ${s.postalCode}`}
               dim={resolving !== null && resolving !== s.uai}
-              onPress={() => pick(s)}
+              disabled={resolving !== null}
+              trailing={
+                resolving === s.uai ? (
+                  <Spinner size={13} className="text-muted" />
+                ) : (
+                  <Icon name="ChevronRight" size={13} className="text-subtle" />
+                )
+              }
             />
           ))}
-        </SchoolList>
+        </SchoolResults>
       )}
     </div>
   );
@@ -474,7 +488,7 @@ function NearbyFinder({ onPick }: { onPick: (s: PronoteSchool) => void }) {
     if (!window.isSecureContext || !("geolocation" in navigator)) {
       setState({
         status: "error",
-        message: "La géolocalisation n'est pas disponible ici. Essayez la recherche par nom.",
+        message: "La géolocalisation n'est pas disponible ici. Cherchez par nom.",
       });
       return;
     }
@@ -483,17 +497,12 @@ function NearbyFinder({ onPick }: { onPick: (s: PronoteSchool) => void }) {
     navigator.geolocation.getCurrentPosition(
       async ({ coords }) => {
         try {
-          const res = await fetch(
-            `/api/pronote/schools?lat=${coords.latitude}&lon=${coords.longitude}`
-          );
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || "Recherche impossible");
-          setState({ status: "done", instances: data });
+          const res = await fetch(`/api/pronote/schools?lat=${coords.latitude}&lon=${coords.longitude}`);
+          const data = await readJson(res);
+          if (!res.ok) throw new Error(String(data.error || "Recherche impossible"));
+          setState({ status: "done", instances: data as unknown as NearbyInstance[] });
         } catch (err) {
-          setState({
-            status: "error",
-            message: err instanceof Error ? err.message : "Recherche impossible",
-          });
+          setState({ status: "error", message: err instanceof Error ? err.message : "Recherche impossible" });
         }
       },
       (err) =>
@@ -510,46 +519,31 @@ function NearbyFinder({ onPick }: { onPick: (s: PronoteSchool) => void }) {
 
   if (state.status === "done") {
     return state.instances.length === 0 ? (
-      <Typography type="body-xs" color="muted">
-        Aucun établissement Pronote à proximité.
-      </Typography>
+      <p className="text-[12.5px] text-muted">Aucun établissement Pronote à proximité.</p>
     ) : (
-      <SchoolList>
+      <SchoolResults>
         {state.instances.map((i) => (
-          <SchoolRow
+          <Row
             key={i.url}
+            onClick={() => onPick({ name: i.name, url: i.url })}
             title={i.name}
-            meta={`${i.postalCode} · ${formatDistance(i.distance)}`}
-            onPress={() => onPick({ name: i.name, url: i.url })}
+            description={i.postalCode}
+            trailing={<span className="text-[12px] tabular-nums text-muted">{formatDistance(i.distance)}</span>}
           />
         ))}
-      </SchoolList>
+      </SchoolResults>
     );
   }
 
   return (
     <div className="flex flex-col gap-3">
-      <Button
-        variant="outline"
-        size="lg"
-        fullWidth
-        isPending={state.status === "locating"}
-        onPress={locate}
-      >
-        {({ isPending }) => (
-          <>
-            {isPending ? <Spinner color="current" size="sm" /> : <Icon name="MapPin" size={16} />}
-            {isPending ? "Localisation…" : "Utiliser ma position"}
-          </>
-        )}
+      <Button size="lg" block icon="MapPin" loading={state.status === "locating"} onClick={locate}>
+        {state.status === "locating" ? "Localisation…" : "Utiliser ma position"}
       </Button>
-
-      {state.status === "error" && <ErrorAlert message={state.message} />}
-
-      <Typography type="body-xs" color="muted">
-        Votre position sert uniquement à lister les établissements proches — elle n&apos;est
-        pas conservée.
-      </Typography>
+      {state.status === "error" && <Alert key={state.message}>{state.message}</Alert>}
+      <p className="text-[12px] text-muted">
+        Votre position sert uniquement à lister les établissements proches. Elle n&apos;est pas conservée.
+      </p>
     </div>
   );
 }
@@ -565,66 +559,33 @@ function UrlFinder({ onPick }: { onPick: (s: PronoteSchool) => void }) {
       if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error();
       onPick({ name: parsed.host, url: parsed.href });
     } catch {
-      setError("Adresse invalide — copiez l'URL de la page de connexion Pronote.");
+      setError("Adresse invalide. Copiez l'URL de la page de connexion Pronote.");
     }
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-5">
-      <Field
-        label="URL Pronote"
+    <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+      <TextField
+        label="Adresse Pronote"
         type="url"
+        inputMode="url"
         value={url}
-        onChange={(v) => {
-          setUrl(v);
+        onChange={(e) => {
+          setUrl(e.target.value);
           setError(null);
         }}
         placeholder="https://0000000a.index-education.net/pronote/"
         autoComplete="url"
-        required
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        error={error}
         autoFocus
       />
-      {error && <ErrorAlert message={error} />}
-      <Submit loading={false} label="Continuer" pending="" />
+      <Button type="submit" variant="primary" size="lg" block>
+        Continuer
+      </Button>
     </form>
-  );
-}
-
-function SchoolList({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="max-h-80 overflow-y-auto rounded-xl border border-border">
-      <Rows>{children}</Rows>
-    </div>
-  );
-}
-
-function SchoolRow({
-  title,
-  meta,
-  pending = false,
-  dim = false,
-  onPress,
-}: {
-  title: string;
-  meta: string;
-  pending?: boolean;
-  dim?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <RowItem onPress={onPress} dim={dim}>
-      <span className="flex-1 min-w-0">
-        <span className="block text-sm font-medium truncate">{title}</span>
-        <span className="block text-xs truncate" style={{ color: "var(--muted)" }}>
-          {meta}
-        </span>
-      </span>
-      {pending ? (
-        <Spinner color="current" size="sm" />
-      ) : (
-        <Icon name="ChevronRight" size={13} color="var(--muted)" />
-      )}
-    </RowItem>
   );
 }
 
@@ -633,107 +594,86 @@ function formatDistance(metres: number): string {
   return `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(metres / 1000)} km`;
 }
 
-/* ── Screen 2 — credentials ───────────────────────────────────────────────── */
+/* ── 2 · Credentials ──────────────────────────────────────────────────────── */
 
 function CredentialsStep({
   service,
+  school,
   username,
   password,
-  school,
-  showPassword,
   loading,
   error,
   onUsername,
   onPassword,
-  onChangeSchool,
-  onTogglePassword,
   onBack,
   onSubmit,
 }: {
   service: Service;
+  school: PronoteSchool | null;
   username: string;
   password: string;
-  school: PronoteSchool | null;
-  showPassword: boolean;
   loading: boolean;
   error: string | null;
   onUsername: (v: string) => void;
   onPassword: (v: string) => void;
-  onChangeSchool: () => void;
-  onTogglePassword: () => void;
   onBack: () => void;
   onSubmit: (e: React.FormEvent) => void;
 }) {
   return (
     <>
-      <Heading
-        title="Connexion"
-        subtitle={`Entrez vos identifiants ${SERVICES[service].name}.`}
-      />
+      <BackButton onClick={onBack} label={service === "pronote" ? "Changer d'établissement" : "Changer de service"} />
 
-      <form onSubmit={onSubmit} className="flex flex-col gap-5">
-        {service === "pronote" && school && (
-          <div className="flex items-center gap-3 rounded-xl border border-border px-3 py-2.5">
-            <span
-              className="h-8 w-8 shrink-0 rounded-lg flex items-center justify-center"
-              style={{ background: "color-mix(in oklch, var(--accent) 14%, transparent)" }}
-            >
-              <Icon name="GraduationHat" size={16} color="var(--accent)" />
-            </span>
-            <span className="flex-1 min-w-0">
-              <span className="block text-sm font-semibold truncate">{school.name}</span>
-              <span className="block text-xs truncate" style={{ color: "var(--muted)" }}>
-                {school.url.replace(/^https?:\/\//, "")}
-              </span>
-            </span>
-            <Button variant="ghost" size="sm" onPress={onChangeSchool}>
-              Changer
-            </Button>
-          </div>
-        )}
+      <div className="flex items-center gap-3">
+        <ServiceLogo service={service} size={36} />
+        <div className="min-w-0">
+          <h1 className="text-[20px] font-semibold leading-tight tracking-[-0.02em]">{SERVICES[service].name}</h1>
+          <p className="truncate text-[12.5px] text-muted">
+            {service === "pronote" && school ? school.name : "Connexion avec vos identifiants"}
+          </p>
+        </div>
+      </div>
 
-        <Field
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+        <TextField
           label="Identifiant"
-          type="text"
           value={username}
-          onChange={onUsername}
-          placeholder="Votre identifiant"
+          onChange={(e) => onUsername(e.target.value)}
           autoComplete="username"
+          // Phones otherwise capitalise the first letter, and ED then answers
+          // "identifiant invalide".
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           required
           autoFocus
+          hint={SERVICES[service].userHint}
         />
-
-        <Field
+        <PasswordField
           label="Mot de passe"
-          type={showPassword ? "text" : "password"}
           value={password}
-          onChange={onPassword}
-          placeholder="Votre mot de passe"
+          onChange={(e) => onPassword(e.target.value)}
           autoComplete="current-password"
           required
-          suffix={
-            <Button
-              isIconOnly
-              variant="ghost"
-              size="sm"
-              aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
-              onPress={onTogglePassword}
-            >
-              <Icon name={showPassword ? "Unlock" : "Lock"} size={15} />
-            </Button>
-          }
         />
 
-        {error && <ErrorAlert message={error} />}
+        {error && <Alert key={error}>{error}</Alert>}
 
-        <Submit loading={loading} label="Se connecter" pending="Connexion…" />
-        <BackLink onPress={onBack} />
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          block
+          loading={loading}
+          disabled={!username.trim() || !password}
+        >
+          {loading ? "Connexion…" : "Se connecter"}
+        </Button>
       </form>
     </>
   );
 }
 
-/* ── Screen 3 — security question ─────────────────────────────────────────── */
+/* ── 3 · Security question ────────────────────────────────────────────────── */
 
 function TwoFactorStep({
   twoFA,
@@ -745,293 +685,49 @@ function TwoFactorStep({
   onSubmit,
 }: {
   twoFA: TwoFactorState;
-  answer: { display: string; raw: string };
+  answer: number | null;
   loading: boolean;
   error: string | null;
-  onAnswer: (a: { display: string; raw: string }) => void;
+  onAnswer: (index: number) => void;
   onBack: () => void;
   onSubmit: (e: React.FormEvent) => void;
 }) {
   return (
     <>
-      <Heading title="Vérification" subtitle={twoFA.question} />
+      <BackButton onClick={onBack} />
+      <Heading title="Question de sécurité">
+        École Directe vérifie que c&apos;est bien vous. Une seule tentative : en cas d&apos;erreur, une nouvelle
+        question vous sera posée.
+      </Heading>
 
-      <form onSubmit={onSubmit} className="flex flex-col gap-5">
-        {twoFA.propositions.length > 0 ? (
-          <RadioGroup
-            aria-label="Réponse à la question de sécurité"
-            value={answer.display}
-            onChange={(value) => {
-              const i = twoFA.propositions.indexOf(value);
-              onAnswer({ display: value, raw: twoFA.rawPropositions[i] ?? value });
-            }}
-            className="flex flex-col gap-1 max-h-[320px] overflow-y-auto pr-1"
-          >
-            {twoFA.propositions.map((proposition, i) => (
-              // Radio is only the field; Radio.Content is the part that is
-              // actually clickable and selectable.
-              <Radio key={i} value={proposition}>
-                <Radio.Content>
-                  <Radio.Control>
-                    <Radio.Indicator />
-                  </Radio.Control>
-                  <Label>{proposition}</Label>
-                </Radio.Content>
-              </Radio>
-            ))}
-          </RadioGroup>
-        ) : (
-          <Field
-            label="Votre réponse"
-            type="text"
-            value={answer.display}
-            onChange={(v) => onAnswer({ display: v, raw: v })}
-            placeholder="Tapez votre réponse…"
-            required
-            autoFocus
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+        <p className="text-[13.5px] font-semibold">{twoFA.question}</p>
+
+        {/* ED only accepts one of its own propositions, so there is no free-text
+            fallback: the server refuses a challenge that comes without any. */}
+        <div className="max-h-[340px] overflow-y-auto">
+          <ChoiceList
+            label={twoFA.question}
+            value={answer === null ? null : String(answer)}
+            onChange={(v) => onAnswer(Number(v))}
+            disabled={loading}
+            options={twoFA.propositions.map((p, i) => ({ value: String(i), label: p }))}
           />
-        )}
+        </div>
 
-        {error && <ErrorAlert message={error} />}
+        {error && <Alert key={error}>{error}</Alert>}
 
-        <Submit
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          block
           loading={loading}
-          label="Confirmer"
-          pending="Vérification…"
-          disabled={!answer.display.trim()}
-        />
-        <BackLink onPress={onBack} />
+          disabled={answer === null}
+        >
+          {loading ? "Vérification…" : "Valider"}
+        </Button>
       </form>
     </>
-  );
-}
-
-/* ── Shared pieces ────────────────────────────────────────────────────────── */
-
-function Heading({ title, subtitle }: { title: string; subtitle: string }) {
-  return (
-    <div className="flex flex-col gap-2">
-      <Typography type="h2">{title}</Typography>
-      <Typography type="body-sm" color="muted">
-        {subtitle}
-      </Typography>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  type,
-  value,
-  onChange,
-  placeholder,
-  required,
-  autoComplete,
-  autoFocus,
-  suffix,
-}: {
-  label: string;
-  type: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  required?: boolean;
-  autoComplete?: string;
-  autoFocus?: boolean;
-  suffix?: React.ReactNode;
-}) {
-  return (
-    <TextField
-      value={value}
-      onChange={onChange}
-      type={type}
-      isRequired={required}
-      fullWidth
-      className="flex flex-col gap-2"
-    >
-      <Label>{label}</Label>
-      <InputGroup fullWidth>
-        <InputGroup.Input
-          placeholder={placeholder}
-          autoComplete={autoComplete}
-          autoFocus={autoFocus}
-        />
-        {suffix && <InputGroup.Suffix>{suffix}</InputGroup.Suffix>}
-      </InputGroup>
-    </TextField>
-  );
-}
-
-function ErrorAlert({ message }: { message: string }) {
-  return (
-    <Alert status="danger">
-      <Alert.Indicator>
-        <Icon name="Cross" size={14} />
-      </Alert.Indicator>
-      <Alert.Content>
-        <Alert.Description>{message}</Alert.Description>
-      </Alert.Content>
-    </Alert>
-  );
-}
-
-function Submit({
-  loading,
-  label,
-  pending,
-  disabled,
-}: {
-  loading: boolean;
-  label: string;
-  pending: string;
-  disabled?: boolean;
-}) {
-  return (
-    <Button type="submit" size="lg" fullWidth isPending={loading} isDisabled={disabled}>
-      {({ isPending }) => (
-        <>
-          {isPending && <Spinner color="current" size="sm" />}
-          {isPending ? pending : label}
-        </>
-      )}
-    </Button>
-  );
-}
-
-function BackLink({ onPress }: { onPress: () => void }) {
-  return (
-    <Button variant="ghost" size="sm" onPress={onPress} className="self-center">
-      <Icon name="ArrowLeft" size={13} />
-      Retour
-    </Button>
-  );
-}
-
-/* ── Right panel ──────────────────────────────────────────────────────────── */
-
-interface ShowcaseContent {
-  logo: string | null;
-  icon: IconName | null;
-  label: string | null;
-  title: string;
-  description: string;
-  features: string[];
-}
-
-function showcaseContent(step: Step): ShowcaseContent {
-  switch (step.name) {
-    case "service":
-      return {
-        logo: null,
-        icon: "Logo",
-        label: null,
-        title: "Votre vie scolaire,\nen mieux.",
-        description:
-          "Notes, emploi du temps, devoirs et actualités — réunis dans une seule interface, rapide et lisible.",
-        features: ["Notes & moyennes", "Emploi du temps", "Devoirs & agenda"],
-      };
-    case "school":
-      return {
-        logo: SERVICES.pronote.logo,
-        icon: null,
-        label: SERVICES.pronote.name,
-        title: "Trouvez votre\nétablissement.",
-        description:
-          "Cherchez-le par son nom ou autour de vous : Scoly retrouve l'adresse de votre espace Pronote.",
-        features: ["Recherche par nom ou ville", "Établissements à proximité", "Adresse Pronote directe"],
-      };
-    case "credentials":
-      return {
-        logo: SERVICES[step.service].logo,
-        icon: null,
-        label: SERVICES[step.service].name,
-        title: `Connecté à\n${SERVICES[step.service].name}.`,
-        description:
-          "Vos données restent chez votre établissement. Scoly ne fait que les afficher, plus clairement.",
-        features: SERVICES[step.service].features,
-      };
-    case "twofa":
-      return {
-        logo: null,
-        icon: "Shield",
-        label: "Sécurité",
-        title: "Double\nauthentification.",
-        description:
-          "Votre établissement protège votre compte avec une vérification en deux étapes.",
-        features: ["Connexion sécurisée", "Protection du compte", "Données chiffrées"],
-      };
-  }
-}
-
-function Showcase({ step }: { step: Step }) {
-  const content = showcaseContent(step);
-
-  return (
-    <div
-      className="hidden md:flex flex-1 relative items-center justify-center p-14 overflow-hidden"
-      style={{
-        background: "oklch(15% 0.015 265)",
-        backgroundImage: `
-          radial-gradient(ellipse 55% 45% at 72% 28%, color-mix(in oklch, var(--accent) 22%, transparent) 0%, transparent 70%),
-          radial-gradient(ellipse 45% 55% at 18% 82%, color-mix(in oklch, var(--accent) 12%, transparent) 0%, transparent 65%)
-        `,
-      }}
-    >
-      <div key={step.name} className="relative z-10 flex flex-col gap-8 max-w-[320px]">
-        <div
-          className="wap-rise h-[76px] w-[76px] rounded-[24px] flex items-center justify-center overflow-hidden"
-          style={{
-            background: content.logo
-              ? "white"
-              : "color-mix(in oklch, var(--accent) 18%, transparent)",
-            border: "1px solid color-mix(in oklch, var(--accent) 30%, transparent)",
-          }}
-        >
-          {content.logo ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={content.logo} alt="" className="h-11 w-11 object-contain" />
-          ) : (
-            <Icon name={content.icon!} size={34} color="var(--accent)" />
-          )}
-        </div>
-
-        <div className="wap-rise flex flex-col gap-3" style={{ animationDelay: "0.08s" }}>
-          {content.label && (
-            <Chip color="accent" size="sm" className="w-fit">
-              <Chip.Label>{content.label}</Chip.Label>
-            </Chip>
-          )}
-          <h2
-            className="text-[2rem] font-bold leading-[1.15] whitespace-pre-line"
-            style={{ color: "oklch(98% 0.005 265)" }}
-          >
-            {content.title}
-          </h2>
-          <p className="text-sm leading-relaxed" style={{ color: "oklch(72% 0.015 265)" }}>
-            {content.description}
-          </p>
-        </div>
-
-        <div className="flex flex-col gap-3">
-          {content.features.map((feature, i) => (
-            <div
-              key={feature}
-              className="wap-rise flex items-center gap-3"
-              style={{ animationDelay: `${0.16 + i * 0.07}s` }}
-            >
-              <span
-                className="h-5 w-5 rounded-full flex items-center justify-center shrink-0"
-                style={{ background: "color-mix(in oklch, var(--accent) 25%, transparent)" }}
-              >
-                <Icon name="Check" size={10} color="var(--accent)" />
-              </span>
-              <span className="text-sm font-medium" style={{ color: "oklch(85% 0.01 265)" }}>
-                {feature}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
   );
 }

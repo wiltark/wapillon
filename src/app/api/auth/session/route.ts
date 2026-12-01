@@ -17,6 +17,7 @@ async function handler(req: NextRequest): Promise<NextResponse> {
     children: session.children ?? [],
     modules: session.modules ?? [],
     activeChildId: session.activeChildId,
+    schoolLogo: session.schoolLogo,
   });
 }
 

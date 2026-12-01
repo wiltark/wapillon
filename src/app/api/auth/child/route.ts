@@ -41,6 +41,7 @@ async function handler(req: NextRequest): Promise<NextResponse> {
     children: updated.children ?? [],
     modules: updated.modules ?? [],
     activeChildId: updated.activeChildId,
+    schoolLogo: updated.schoolLogo,
   });
 }
 

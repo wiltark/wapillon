@@ -12,7 +12,8 @@ interface AuthState {
 interface AuthContextType extends AuthState {
   login: (service: string, credentials: Record<string, string>) => Promise<void>;
   logout: () => Promise<void>;
-  refreshSession: () => Promise<void>;
+  /** Resolves to whether the server recognised the session cookie. */
+  refreshSession: () => Promise<boolean>;
   /** Parent accounts: switch which child every page reads from. */
   switchChild: (childId: string) => Promise<void>;
 }
@@ -32,11 +33,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (res.ok) {
         const data = await res.json();
         setState({ isLoading: false, isAuthenticated: true, session: data });
-      } else {
-        setState({ isLoading: false, isAuthenticated: false, session: null });
+        return true;
       }
+      setState({ isLoading: false, isAuthenticated: false, session: null });
+      return false;
     } catch {
       setState({ isLoading: false, isAuthenticated: false, session: null });
+      return false;
     }
   }, []);
 

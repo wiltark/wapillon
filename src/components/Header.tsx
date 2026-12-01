@@ -1,54 +1,27 @@
 "use client";
 
-import { Button, Typography } from "@heroui/react";
-import Icon from "./Icon";
+import { IconButton } from "./kit";
 import { useSidebar } from "./Sidebar";
 
 interface HeaderProps {
   title: string;
   subtitle?: string;
+  /** Page-level controls on the right: a period picker, a refresh button… */
+  actions?: React.ReactNode;
 }
 
-export default function Header({ title, subtitle }: HeaderProps) {
+/** Top bar of every page: where you are, and what you can do here. */
+export default function Header({ title, subtitle, actions }: HeaderProps) {
   const { toggle } = useSidebar();
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-xl sm:px-6">
-      <div className="flex items-center gap-3 min-w-0">
-        <Button
-          isIconOnly
-          variant="ghost"
-          size="sm"
-          aria-label="Ouvrir le menu"
-          onPress={toggle}
-          className="md:hidden"
-        >
-          <Icon name="Menu" size={20} />
-        </Button>
-        <div className="min-w-0">
-          <Typography type="h4" className="truncate">
-            {title}
-          </Typography>
-          {subtitle && (
-            <Typography type="body-xs" color="muted" className="truncate">
-              {subtitle}
-            </Typography>
-          )}
-        </div>
+    <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-border bg-background/85 px-3 backdrop-blur-md sm:px-5">
+      <IconButton icon="Menu" label="Ouvrir le menu" size="sm" onClick={toggle} className="-ml-1 md:hidden" />
+      <div className="flex min-w-0 flex-1 items-baseline gap-2">
+        <h1 className="truncate text-[13.5px] font-semibold">{title}</h1>
+        {subtitle && <p className="hidden truncate text-[12.5px] text-muted sm:block">{subtitle}</p>}
       </div>
-
-      <div className="flex items-center gap-1">
-        <Button isIconOnly variant="ghost" size="sm" aria-label="Rechercher">
-          <Icon name="Search" size={18} />
-        </Button>
-        <Button isIconOnly variant="ghost" size="sm" aria-label="Notifications" className="relative">
-          <Icon name="Bell" size={18} />
-          <span
-            className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full"
-            style={{ background: "var(--danger)" }}
-          />
-        </Button>
-      </div>
+      {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
     </header>
   );
 }

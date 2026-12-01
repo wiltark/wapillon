@@ -15,6 +15,7 @@ import type {
   MessageFolder,
   NewsEntry,
   AttendanceEntry,
+  TimelineEvent,
 } from "./types";
 import { renderMarkdown, sanitizeMessageHtml } from "../sanitize";
 
@@ -30,6 +31,13 @@ function proxyImageUrl(src: string): string {
   return `/api/homework/image?url=${encodeURIComponent(full)}`;
 }
 
+/** The school's logo as ED reports it (absolute, protocol-relative or a path). */
+function schoolLogoUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  const src = raw.trim().startsWith("//") ? `https:${raw.trim()}` : raw.trim();
+  return proxyImageUrl(src);
+}
+
 /**
  * Teachers are served from a different host than families and students. Getting
  * this wrong returns an auth error rather than a helpful message, so the host is
@@ -40,8 +48,69 @@ const HOSTS = {
   teacher: "https://apip.ecoledirecte.com/v3",
 } as const;
 
-const API_VERSION = "7.8.2";
-const USER_AGENT = `BlocksDirecte/1.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 EDMOBILE v${API_VERSION}`;
+// Kept in step with BlocksDirecte (Papillon's ED client), which moved to 8.0.0
+// in the same change that followed ED's 2FA header rename (BlocksHub/BlocksDirecte@6838d66).
+const API_VERSION = "8.0.0";
+export const USER_AGENT = `BlocksDirecte/1.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148  EDMOBILE v${API_VERSION}`;
+
+/** An error whose message is safe to show the user, with the HTTP status our API should answer. */
+export class EDError extends Error {
+  constructor(message: string, public readonly status = 401, public readonly code?: number) {
+    super(message);
+    this.name = "EDError";
+  }
+}
+
+/** Adds the client version to a path, as ED's own apps do on every call. */
+function withVersion(path: string): string {
+  if (/[?&]v=/.test(path)) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}v=${API_VERSION}`;
+}
+
+/**
+ * POST to ED and parse its JSON envelope without trusting it to be JSON: a
+ * maintenance page or a blocked request comes back as HTML, and `res.json()`
+ * would surface that as an unreadable SyntaxError on the login screen.
+ */
+async function edPost(
+  url: string,
+  body: Record<string, unknown>,
+  extraHeaders: Record<string, string> = {}
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<{ json: any; headers: Headers }> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { ...getHeaders(), ...extraHeaders },
+      body: makeBody(body),
+      redirect: "manual",
+    });
+  } catch (err) {
+    const cause = err instanceof Error ? err.message : String(err);
+    throw new EDError(`Impossible de joindre École Directe (${cause})`, 502);
+  }
+
+  const text = await res.text();
+  try {
+    return { json: JSON.parse(text), headers: res.headers };
+  } catch {
+    console.error(`[ed] Non-JSON response (HTTP ${res.status}) for ${url}:`, text.slice(0, 200));
+    throw new EDError(
+      "École Directe ne répond pas correctement pour le moment. Réessayez dans quelques minutes.",
+      502
+    );
+  }
+}
+
+/**
+ * ED already writes its refusals in French; only the bad-credentials case is
+ * reworded. The code is kept in the fallback so a report can be diagnosed.
+ */
+function loginErrorMessage(code: number, message?: string): string {
+  if (code === 505) return "Identifiant ou mot de passe incorrect.";
+  return message || `Connexion refusée par École Directe (code ${code}).`;
+}
 
 /** `typeCompte` as École Directe reports it on the login response. */
 export function roleFromTypeCompte(typeCompte: string): AccountRole {
@@ -78,7 +147,7 @@ async function edFetch(
 ) {
   let res: Response;
   try {
-    res = await fetch(`${baseUrlFor(role)}${path}`, {
+    res = await fetch(`${baseUrlFor(role)}${withVersion(path)}`, {
       method: "POST",
       headers: getHeaders(token),
       body: makeBody(body),
@@ -125,6 +194,8 @@ export async function renewEDToken(
 
 export interface EDLoginResult {
   student: StudentInfo;
+  /** Proxied URL of the school's logo, when ED provides one. */
+  schoolLogo?: string;
   token: string;
   accountId: number;
   accountType: string;
@@ -142,6 +213,8 @@ export interface ED2FAChallenge {
   propositions: string[];
   /** Raw base64 values to send back to ED */
   rawPropositions: string[];
+  /** Device id ED ties the 2FA keys to: the re-login must send the same one. */
+  uuid: string;
   /** Credentials to re-login after 2FA */
   username: string;
   password: string;
@@ -203,54 +276,82 @@ function extractChildren(account: Record<string, unknown>): ChildInfo[] {
 export async function loginEcoleDirecte(
   username: string,
   password: string,
-  fa?: { cn: string; cv: string }
+  fa?: { cn: string; cv: string },
+  uuid: string = crypto.randomUUID()
 ): Promise<EDLoginResult | ED2FAChallenge> {
+  // Same body as BlocksDirecte (what Papillon sends today). The 2FA keys go at
+  // the top level; `fa` is kept as well for the older shape, ED ignores extras.
   const loginPayload: Record<string, unknown> = {
+    isReLogin: false,
     identifiant: username,
     motdepasse: password,
+    sesouvenirdemoi: true,
+    uuid,
   };
   if (fa) {
+    loginPayload.cn = fa.cn;
+    loginPayload.cv = fa.cv;
     loginPayload.fa = [fa];
   }
 
   // Login always goes through the family/student host: the response is what
   // tells us whether this is a teacher, so the host cannot be chosen earlier.
-  const res = await fetch(`${HOSTS.default}/login.awp?v=${API_VERSION}`, {
-    method: "POST",
-    headers: getHeaders(),
-    body: makeBody(loginPayload),
-  });
-
-  const twoFAToken = res.headers.get("2fa-token") || "";
-  const json = await res.json();
+  const { json, headers } = await edPost(`${HOSTS.default}/login.awp?v=${API_VERSION}`, loginPayload);
 
   // Code 250 = 2FA required
   if (json.code === 250) {
-    // Fetch the 2FA question using the 2FA-Token header
-    const questionRes = await fetch(`${HOSTS.default}/connexion/doubleauth.awp?verbe=get&v=${API_VERSION}`, {
-      method: "POST",
-      headers: { ...getHeaders(), "2FA-Token": twoFAToken },
-      body: makeBody({}),
-    });
-    const questionJson = await questionRes.json();
+    if (fa) {
+      throw new EDError("École Directe redemande la double authentification. Reconnectez-vous.");
+    }
+
+    // ED renamed this header from X-Token to 2FA-Token in August 2026; older
+    // responses carried it in the body, so every place is tried.
+    const twoFAToken = headers.get("2fa-token") || headers.get("x-token") || json.token || "";
+    if (!twoFAToken) {
+      throw new EDError("École Directe n'a pas fourni de jeton de vérification. Réessayez.", 502);
+    }
+
+    const { json: questionJson, headers: questionHeaders } = await edPost(
+      `${HOSTS.default}/connexion/doubleauth.awp?verbe=get&v=${API_VERSION}`,
+      {},
+      { "2FA-Token": twoFAToken }
+    );
+
+    // Without this check a dead token showed an empty question with a free-text
+    // field, where no answer could ever be accepted.
+    if (questionJson.code !== 200) {
+      console.error("[ed] doubleauth get failed:", questionJson.code, questionJson.message);
+      throw new EDError(
+        questionJson.code === 520
+          ? "La vérification École Directe a expiré. Reconnectez-vous."
+          : questionJson.message || "Impossible d'obtenir la question de sécurité.",
+        502,
+        questionJson.code
+      );
+    }
 
     const rawPropositions: string[] = questionJson.data?.propositions || [];
+    if (rawPropositions.length === 0) {
+      throw new EDError("École Directe n'a proposé aucune réponse à la question de sécurité. Réessayez.", 502);
+    }
     const question = decodeBase64(questionJson.data?.question || "") || "Question de sécurité";
     const propositions: string[] = rawPropositions.map((p: string) => decodeBase64(p));
 
     return {
       twoFactor: true,
-      twoFAToken,
+      twoFAToken: questionHeaders.get("2fa-token") || twoFAToken,
       question,
       propositions,
       rawPropositions,
+      uuid,
       username,
       password,
     };
   }
 
   if (json.code !== 200) {
-    throw new Error(json.message || "Identifiants incorrects");
+    console.error("[ed] login refused:", json.code, json.message);
+    throw new EDError(loginErrorMessage(json.code, json.message), 401, json.code);
   }
 
   const account = json.data.accounts?.[0];
@@ -275,6 +376,7 @@ export async function loginEcoleDirecte(
     role,
     children,
     modules: extractModules(account),
+    schoolLogo: schoolLogoUrl(account.logoEtablissement),
   };
 }
 
@@ -285,32 +387,39 @@ export async function validateED2FA(
   twoFAToken: string,
   answer: string,
   username: string,
-  password: string
+  password: string,
+  uuid: string
 ): Promise<EDLoginResult> {
-  // POST the chosen answer to the 2FA endpoint
-  const res = await fetch(`${HOSTS.default}/connexion/doubleauth.awp?verbe=post&v=${API_VERSION}`, {
-    method: "POST",
-    headers: { ...getHeaders(), "2FA-Token": twoFAToken },
-    body: makeBody({ choix: answer }),
-  });
-  const json = await res.json();
+  // `answer` is the proposition exactly as ED sent it, still base64-encoded.
+  const { json } = await edPost(
+    `${HOSTS.default}/connexion/doubleauth.awp?verbe=post&v=${API_VERSION}`,
+    { choix: answer },
+    { "2FA-Token": twoFAToken }
+  );
 
   if (json.code !== 200) {
-    throw new Error(json.message || "Réponse incorrecte à la question de sécurité");
+    console.error("[ed] doubleauth post failed:", json.code, json.message);
+    // ED allows one answer per token, so either way the user must start over.
+    throw new EDError(
+      json.code === 520
+        ? "La vérification École Directe a expiré. Reconnectez-vous."
+        : "Réponse incorrecte à la question de sécurité. Reconnectez-vous pour en obtenir une nouvelle.",
+      401,
+      json.code
+    );
   }
 
-  // Extract cn/cv keys from 2FA response
   const cn = json.data?.cn || "";
   const cv = json.data?.cv || "";
-
-  // Re-login with the 2FA keys (cn/cv in the fa field)
-  const loginResult = await loginEcoleDirecte(username, password, { cn, cv });
-
-  // Should now return EDLoginResult (not another 2FA challenge)
-  if ("twoFactor" in loginResult) {
-    throw new Error("Erreur : double authentification demandée à nouveau");
+  if (!cn || !cv) {
+    throw new EDError("École Directe n'a pas renvoyé les clés de vérification. Reconnectez-vous.", 502);
   }
 
+  // Re-login with the keys, from the same device id the challenge was issued to.
+  const loginResult = await loginEcoleDirecte(username, password, { cn, cv }, uuid);
+  if ("twoFactor" in loginResult) {
+    throw new EDError("École Directe redemande la double authentification. Reconnectez-vous.");
+  }
   return loginResult;
 }
 
@@ -403,7 +512,8 @@ export async function getEDHomework(
   // Fetch all date details in parallel; build maps: idDevoir → description / documents / images
   const descMap: Record<string, string> = {};
   const docsMap: Record<string, { id: number; name: string }[]> = {};
-  const imagesMap: Record<string, string> = {}; // idDevoir → sanitized HTML with images
+  const htmlMap: Record<string, string> = {}; // idDevoir → sanitized HTML
+  const teacherMap: Record<string, string> = {};
   await Promise.all(
     [...datesToFetch].map(async (date) => {
       try {
@@ -421,9 +531,12 @@ export async function getEDHomework(
             const id = afObj.idDevoir ?? afObj.id;
             if (id == null) continue;
             const key = String(id);
+            if (seance.nomProf) teacherMap[key] = String(seance.nomProf).trim();
             if (afObj.contenu) {
               const html = decodeBase64(String(afObj.contenu));
-              if (hasImages(html)) imagesMap[key] = sanitizeHtml(html);
+              // Teacher-written HTML is untrusted: it goes through the real
+              // sanitizer, which also routes images through our proxy.
+              htmlMap[key] = sanitizeMessageHtml(html, proxyImageUrl);
               const raw = stripHtml(html);
               if (raw) descMap[key] = raw;
             }
@@ -456,7 +569,7 @@ export async function getEDHomework(
 
       const processHtml = (html: string) => {
         description = stripHtml(html);
-        if (hasImages(html)) descriptionHtml = sanitizeHtml(html);
+        if (html.trim()) descriptionHtml = sanitizeMessageHtml(html, proxyImageUrl);
       };
 
       if (typeof aFaire === "object" && aFaire !== null) {
@@ -469,7 +582,7 @@ export async function getEDHomework(
         processHtml(decodeBase64(contenu));
       } else if (aFaire === true && devoirId) {
         description = descMap[devoirId] ?? "";
-        descriptionHtml = imagesMap[devoirId];
+        descriptionHtml = htmlMap[devoirId];
       }
 
       if (!aFaire && !contenu) continue;
@@ -487,6 +600,9 @@ export async function getEDHomework(
         documents,
         dueDate: date,
         done,
+        isTest: Boolean(item.interrogation),
+        givenOn: typeof item.donneLe === "string" ? item.donneLe : undefined,
+        teacher: devoirId ? teacherMap[devoirId] : undefined,
       });
     }
   }
@@ -531,10 +647,12 @@ export async function getEDNews(
   const newsItems: NewsEntry[] = [];
   if (Array.isArray(data)) {
     for (const item of data) {
+      const html = decodeBase64(item.contenu || "");
       newsItems.push({
         id: String(item.id || Math.random()),
         title: item.titre || "Sans titre",
-        content: decodeBase64(item.contenu || ""),
+        content: stripHtml(html),
+        contentHtml: sanitizeMessageHtml(html, proxyImageUrl),
         date: item.date || "",
         author: item.auteur || "Établissement",
         category: "info",
@@ -587,23 +705,6 @@ export async function getEDAttendance(
   }
 
   return { records, newToken };
-}
-
-function sanitizeHtml(html: string): string {
-  // Replace HTTP img srcs with our proxy; data: URLs stay as-is
-  return html.replace(
-    /(<img[^>]+src=["'])(?!data:)([^"']+)(["'])/gi,
-    (_, pre, src, quote) => {
-      const full = src.startsWith("http")
-        ? src
-        : `https://api.ecoledirecte.com${src.startsWith("/") ? "" : "/"}${src}`;
-      return `${pre}/api/homework/image?url=${encodeURIComponent(full)}${quote}`;
-    }
-  );
-}
-
-function hasImages(html: string): boolean {
-  return /<img/i.test(html);
 }
 
 function stripHtml(str: string): string {
@@ -830,6 +931,52 @@ export async function getEDTeacherTimetable(
   }
 
   return { entries, newToken };
+}
+
+/* ── "Quoi de neuf" ────────────────────────────────────────────────────────── */
+
+const TIMELINE_KINDS: Record<string, TimelineEvent["kind"]> = {
+  Note: "grade",
+  Abscence: "absence", // sic — ED's own spelling
+  Absence: "absence",
+  Document: "document",
+  Messagerie: "message",
+  VieScolaire: "schoollife",
+};
+
+/**
+ * The student's personal feed, the "Quoi de neuf" column of ED's home page:
+ * new grades, absences, documents and messages, newest first.
+ */
+export async function getEDTimeline(
+  token: string,
+  accountId: number
+): Promise<{ events: TimelineEvent[]; newToken: string }> {
+  let data: unknown;
+  let newToken = token;
+  try {
+    ({ data, token: newToken } = await edFetch(`/eleves/${accountId}/timeline.awp?verbe=get`, token));
+  } catch {
+    // Not every school exposes the feed; an empty one is the honest answer.
+    return { events: [], newToken: token };
+  }
+
+  const events: TimelineEvent[] = [];
+  if (Array.isArray(data)) {
+    for (const [i, item] of (data as Record<string, unknown>[]).entries()) {
+      const clean = (v: unknown) => stripHtml(String(v ?? "")).replace(/\s+/g, " ").trim();
+      events.push({
+        id: `${item.typeElement ?? "evt"}-${item.idElement ?? i}-${i}`,
+        date: String(item.date ?? ""),
+        kind: TIMELINE_KINDS[String(item.typeElement)] ?? "other",
+        title: clean(item.titre) || "Nouveauté",
+        subtitle: clean(item.soustitre) || undefined,
+        detail: clean(item.contenu) || undefined,
+      });
+    }
+  }
+  events.sort((a, b) => b.date.localeCompare(a.date));
+  return { events, newToken };
 }
 
 /* ── School-authored content ──────────────────────────────────────────────── */

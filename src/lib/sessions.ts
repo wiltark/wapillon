@@ -34,6 +34,17 @@ export function targetAccountId(session: InternalSession): number {
   return session.edAccountId ?? 0;
 }
 
+/**
+ * Whether the session cookie can be marked `secure`. Browsers drop a secure
+ * cookie set over plain HTTP, so a production build served on a LAN address
+ * would log in successfully and then bounce straight back to /login.
+ */
+export function isSecureRequest(req: Request): boolean {
+  const forwarded = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  if (forwarded) return forwarded === "https";
+  return new URL(req.url).protocol === "https:";
+}
+
 // Persist across hot reloads in dev
 const globalSessions = globalThis as unknown as { __sessions?: Map<string, InternalSession> };
 if (!globalSessions.__sessions) {
@@ -53,6 +64,7 @@ export function createSession(data: {
   role?: AccountRole;
   children?: ChildInfo[];
   modules?: SchoolModule[];
+  schoolLogo?: string;
 }): InternalSession {
   const id = crypto.randomUUID();
   const session: InternalSession = {
@@ -67,6 +79,7 @@ export function createSession(data: {
     role: data.role ?? "student",
     children: data.children ?? [],
     modules: data.modules ?? [],
+    schoolLogo: data.schoolLogo,
     // Default to the first child so a parent lands on real data, not an
     // empty page waiting for a selection.
     activeChildId: data.children?.[0]?.id,
